@@ -929,6 +929,49 @@ class Mesh:
             self.coords, self.topology, shape, affine, band, far, signed
         )
 
+    def distance_to(self, points: torch.Tensor) -> torch.Tensor:
+        """
+        Distance from points to the closest point of the surface (see
+        [`point_to_surface`][fiery.surf.functional.comparison.point_to_surface]).
+
+        Parameters
+        ----------
+        points : (N, 3) tensor
+
+        Returns
+        -------
+        distance : (N,) tensor
+        """
+        return F.point_to_surface(points, self.coords, self.topology)
+
+    def compare(
+        self, other: Mesh, percentile: float = 95.0, weighted: bool = True
+    ) -> F.SurfaceComparison:
+        """
+        Distances between this surface and another, and their summaries:
+        Hausdorff distance and its percentile, average symmetric surface
+        distance, Chamfer distance (see
+        [`compare_surfaces`][fiery.surf.functional.comparison.compare_surfaces]).
+
+        Parameters
+        ----------
+        other : Mesh
+        percentile : float
+        weighted : bool
+
+        Returns
+        -------
+        comparison : SurfaceComparison
+        """
+        return F.compare_surfaces(
+            self.coords,
+            self.topology,
+            other.coords,
+            other.topology,
+            percentile,
+            weighted,
+        )
+
     # ------------------------------------------------------------------
     # Planar maps and spherical harmonics
     # ------------------------------------------------------------------

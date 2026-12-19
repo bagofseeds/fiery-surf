@@ -47,6 +47,10 @@ which are then shared between calls instead of being computed by each.
   deformations, Jacobians;
 - [`volumes`][fiery.surf.functional.volumes]: values and gradients of
   volumes at points of surfaces;
+- [`comparison`][fiery.surf.functional.comparison]: distances between
+  surfaces (Hausdorff, HD95, ASSD, Chamfer);
+- [`nearest`][fiery.surf.functional.nearest]: exact nearest vertices
+  (spatial grid);
 - [`decimation`][fiery.surf.functional.decimation]: simplification by
   quadric-error edge collapses (parallel passes);
 - [`distance`][fiery.surf.functional.distance]: signed distances to
@@ -83,6 +87,7 @@ from .barycentric import (
     resample,
     sample_points,
 )
+from .comparison import SurfaceComparison, compare_surfaces, point_to_surface
 from .curvature import (
     curvature,
     curvature_mode,
@@ -145,6 +150,7 @@ from .metrics import (
     thickness,
     vertex_volumes,
 )
+from .nearest import nearest_vertex
 from .operators import (
     VertexOperator,
     cotangents,
@@ -164,11 +170,13 @@ __all__ = [
     "Location",
     "MIDTHICKNESS_METHODS",
     "Pseudonormals",
+    "SurfaceComparison",
     "THICKNESS_METHODS",
     "VertexOperator",
     "barycentric_coordinates",
     "centroid",
     "closest_points_on_triangles",
+    "compare_surfaces",
     "corner_angles",
     "cotangents",
     "curvature",
@@ -204,9 +212,11 @@ __all__ = [
     "metric_distortion_energy",
     "metric_tensors",
     "midthickness",
+    "nearest_vertex",
     "nearest_vertices",
     "nested_dissection",
     "normalize_area",
+    "point_to_surface",
     "principal_curvatures",
     "pseudonormals",
     "quadric_fit",

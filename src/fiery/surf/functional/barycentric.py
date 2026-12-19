@@ -16,12 +16,15 @@ to each query point:
   origin, such as spheres (e.g. to resample values between two
   spherical maps, as FreeSurfer's `mri_surf2surf`).
 
-The search starts from the nearest vertex, found by descent along the
-edges from the nearest of a subset of the vertices, and examines the
-triangles around it and its neighbours. It is exact on spheres and
-smooth surfaces; on very folded surfaces, the descent may stop at a
-vertex that is not the nearest one (pass a better first guess with
-`init`).
+The search starts from the nearest vertex (found exactly, with a
+spatial grid: see
+[`nearest_vertex`][fiery.surf.functional.nearest.nearest_vertex]), and
+examines the triangles around it and its neighbours: the closest
+point of the surface is found unless it lies on a triangle none of whose
+vertices is within one edge of the nearest vertex (very elongated
+triangles). With a first guess `init`, the nearest vertex is found by
+descent along the edges from it instead (faster when the guess is
+close, e.g. the corresponding vertex of another surface).
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from .._linalg import dot
 from ..topology import TopologyLike, as_faces, as_topology, pad_with_self
 from .geometry import face_areas
 from .metrics import nearest_vertices
+from .nearest import nearest_vertex
 
 __all__ = [
     "Location",
@@ -47,9 +51,6 @@ __all__ = [
 
 #: Number of points located at once.
 _BLOCK = 1 << 12
-
-#: Size of the subset of vertices that gives the first guesses.
-_SEEDS = 1 << 11
 
 
 def barycentric_coordinates(
@@ -172,19 +173,6 @@ class Location(NamedTuple):
     """`(N,)` distance from each query point to its point of the mesh."""
 
 
-def _seeds(points: torch.Tensor, coords: torch.Tensor) -> torch.Tensor:
-    """Nearest vertex among a regular subset of the vertices."""
-    step = max(1, len(coords) // _SEEDS)
-    subset = torch.arange(0, len(coords), step, device=coords.device)
-    candidates = coords[subset]
-    out = []
-    for start in range(0, len(points), _BLOCK):
-        block = points[start : start + _BLOCK]
-        dist = torch.cdist(block, candidates)
-        out.append(subset[dist.argmin(-1)])
-    return torch.cat(out) if out else subset[:0]
-
-
 def locate(
     points: torch.Tensor,
     coords: torch.Tensor,
@@ -207,8 +195,8 @@ def locate(
         Closest point, or intersection with the ray from the origin
         (star-shaped meshes, e.g. spheres centred on 0).
     init : (N,) integer tensor, optional
-        Vertices to start the search for the nearest vertex from
-        (default: the nearest of a subset of the vertices).
+        Vertices to start a descent towards the nearest vertex from
+        (default: an exact search of the nearest vertex).
     max_iter : int
         Maximum number of moves of that search.
 
@@ -227,7 +215,7 @@ def locate(
     else:
         search_points, search_coords = points, coords
     if init is None:
-        init = _seeds(search_points, search_coords)
+        init, _ = nearest_vertex(search_points, search_coords)
     nearest, _ = nearest_vertices(
         search_points, search_coords, topology, init, max_iter
     )
