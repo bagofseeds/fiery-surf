@@ -21,6 +21,10 @@ which are then shared between calls instead of being computed by each.
 - [`metrics`][fiery.surf.functional.metrics]: cortical thickness, volume
   and midthickness surface, from the white and pial surfaces, or from
   the flow between them;
+- [`differential`][fiery.surf.functional.differential]: tangent frames,
+  Jacobians and metric tensors of maps between meshes (inflation,
+  spherical maps, flattening, charts), distortion, gradient,
+  divergence, geodesic distances;
 - [`ico`][fiery.surf.functional.ico]: icospheres.
 
 Memory: no function holds more than a few arrays of the size of the
@@ -38,6 +42,19 @@ from .curvature import (
     mean_curvature,
     principal_curvatures,
     quadric_fit,
+)
+from .differential import (
+    Distortion,
+    distortion,
+    divergence,
+    face_frames,
+    face_to_vertex,
+    geodesic_distance,
+    gradient,
+    jacobians,
+    metric_tensors,
+    singular_values,
+    vertex_to_face,
 )
 from .geometry import (
     centroid,
@@ -81,6 +98,7 @@ from .operators import (
 )
 
 __all__ = [
+    "Distortion",
     "FLOW_OUTPUTS",
     "FlowMeasures",
     "Inflated",
@@ -92,27 +110,36 @@ __all__ = [
     "cotangents",
     "curvature",
     "curvature_mode",
+    "distortion",
+    "divergence",
     "edge_lengths",
     "face_areas",
+    "face_frames",
     "face_normals",
+    "face_to_vertex",
     "flatness",
     "flow_drift",
     "gaussian_curvature",
+    "geodesic_distance",
+    "gradient",
     "icosahedron",
     "icosphere",
     "inflate",
     "inflate_cmcf",
     "inflate_freesurfer",
     "iter_icospheres",
+    "jacobians",
     "mass",
     "mean_curvature",
     "metric_distortion_energy",
+    "metric_tensors",
     "midthickness",
     "nearest_vertices",
     "nested_dissection",
     "normalize_area",
     "principal_curvatures",
     "quadric_fit",
+    "singular_values",
     "spherize",
     "spring_energy",
     "stiffness",
@@ -120,5 +147,6 @@ __all__ = [
     "thickness",
     "vertex_areas",
     "vertex_normals",
+    "vertex_to_face",
     "vertex_volumes",
 ]

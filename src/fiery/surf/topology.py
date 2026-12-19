@@ -9,6 +9,8 @@ Mesh connectivity: topologies, and maps between resolutions.
 - [`MeshMap`][]: links a coarse topology to a finer one: pooling
   (fine → coarse), unpooling (coarse → fine) and interpolation of
   vertex values (e.g. coordinates) onto the fine vertices;
+- [`MeshPyramid`][]: topologies of increasing resolution and the maps
+  between them (coarse-to-fine methods);
 - [`subdivide`][]: split each triangle in four (edge midpoints), with
   the corresponding map;
 - [`mesh_edges`][] and [`neighbor_table`][]: the edges and 1-ring table
@@ -45,6 +47,7 @@ from ._compat import floor_divide, maximum, minimum, movedim, searchsorted
 
 __all__ = [
     "MeshMap",
+    "MeshPyramid",
     "Topology",
     "TopologyLike",
     "as_faces",
@@ -440,6 +443,7 @@ class Topology(_TableModule):
         "_edges",
         "_edge_counts",
         "_components",
+        "_vertex_faces",
     )
     faces: torch.Tensor
 
@@ -522,6 +526,23 @@ class Topology(_TableModule):
     @csr_indices.setter
     def csr_indices(self, value: tuple[torch.Tensor, ...] | None) -> None:
         self._csr_indices = value
+
+    @property
+    def vertex_faces(self) -> torch.Tensor:
+        """`(V, K)` triangles that contain each vertex, in increasing
+        order, padded with `F` (lazy)."""
+        if self._vertex_faces is None:
+            nf = self.nb_faces
+            faces = torch.arange(nf, device=self.faces.device)
+            rows = self.faces.reshape(-1)
+            cols = faces[:, None].expand(nf, 3).reshape(-1)
+            table, _ = padded_table(rows, cols, self.nb_vertices, fill=nf)
+            self._vertex_faces = table
+        return self._vertex_faces
+
+    @vertex_faces.setter
+    def vertex_faces(self, value: torch.Tensor | None) -> None:
+        self._vertex_faces = value
 
     # ------------------------------------------------------------------
     # Topological invariants
@@ -1100,6 +1121,210 @@ class MeshMap(_TableModule):
                 gather_rows(x, self.index[:, k]), weight[:, k : k + 1]
             )
         return out
+
+    def interpolate_transpose(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        Transpose of [`upsample`][]: `Pᵀ x`, with `P` the
+        `(nb_fine, nb_coarse)` interpolation matrix. It moves fine
+        values that sum (e.g. masses, gradients of a loss with respect to
+        the fine values) to the coarse vertices.
+
+        Parameters
+        ----------
+        x : (..., nb_fine, C) tensor
+
+        Returns
+        -------
+        y : (..., nb_coarse, C) tensor
+        """
+        if self.index is None or self.weight is None:
+            raise ValueError("This map has no interpolation weights")
+        weight = self.weight.to(x.dtype)
+        shape = x.shape[:-2] + (self.nb_coarse, x.shape[-1])
+        out = x.new_zeros(shape)
+        for k in range(self.index.shape[1]):
+            out = out.index_add(
+                -2 % x.dim(), self.index[:, k], x * weight[:, k : k + 1]
+            )
+        return out
+
+    def restrict(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        Fine → coarse: weighted mean of the fine values at each coarse
+        vertex, with the interpolation weights (`D⁻¹ Pᵀ x`, `D` the sums
+        of the weights of each coarse vertex). With an edge-midpoint map,
+        each coarse vertex averages itself (weight 1) and the midpoints
+        of its edges (weight ½): the "full weighting" of multigrid.
+
+        Constant values are kept, so that it suits values (curvature,
+        thickness, coordinates) rather than masses (see
+        [`interpolate_transpose`][]).
+
+        Parameters
+        ----------
+        x : (..., nb_fine, C) tensor
+
+        Returns
+        -------
+        y : (..., nb_coarse, C) tensor
+        """
+        ones = x.new_ones(self.nb_fine, 1)
+        total = self.interpolate_transpose(ones)
+        return self.interpolate_transpose(x) / total.clamp_min(1e-12)
+
+
+class MeshPyramid(nn.Module):
+    """
+    Topologies of increasing resolution and the maps between them, for
+    multi-resolution (coarse-to-fine) methods: multigrid solves,
+    coarse-to-fine registration or fitting, smoothing across scales.
+
+    Parameters
+    ----------
+    levels : sequence[Topology]
+        Level 0 is the coarsest.
+    maps : sequence[MeshMap]
+        `maps[i]` links level `i` (coarse) to level `i + 1` (fine).
+    """
+
+    def __init__(self, levels: list[Topology], maps: list[MeshMap]) -> None:
+        super().__init__()
+        if len(maps) != len(levels) - 1:
+            raise ValueError("Expected one map between consecutive levels")
+        for i, link in enumerate(maps):
+            nc, nf = levels[i].nb_vertices, levels[i + 1].nb_vertices
+            if (link.nb_coarse, link.nb_fine) != (nc, nf):
+                raise ValueError(
+                    f"Map {i} links {link.nb_coarse} to {link.nb_fine} "
+                    f"vertices, levels have {nc} and {nf}"
+                )
+        self.levels = nn.ModuleList(levels)
+        self.maps = nn.ModuleList(maps)
+
+    @classmethod
+    def icosphere(
+        cls, level: int, dtype: torch.dtype = torch.float32
+    ) -> tuple[MeshPyramid, list[torch.Tensor]]:
+        """
+        Icospheres of levels `0..level` and the maps between them.
+
+        Parameters
+        ----------
+        level : int
+        dtype : torch.dtype
+            Data type of the vertices.
+
+        Returns
+        -------
+        pyramid : MeshPyramid
+        vertices : list[(V_l, 3) tensor]
+            Vertices of each level, on the unit sphere.
+        """
+        from .functional.ico import iter_icospheres
+
+        levels, maps, vertices = [], [], []
+        for coords, topology, link in iter_icospheres(level, dtype):
+            levels.append(topology)
+            vertices.append(coords)
+            if link is not None:
+                maps.append(link)
+        return cls(levels, maps), vertices
+
+    @classmethod
+    def subdivisions(cls, topology: Topology, nb_levels: int) -> MeshPyramid:
+        """
+        A topology (level 0) and `nb_levels - 1` successive edge-midpoint
+        subdivisions of it (see [`subdivide`][]).
+
+        Parameters
+        ----------
+        topology : Topology
+        nb_levels : int
+
+        Returns
+        -------
+        pyramid : MeshPyramid
+        """
+        levels, maps = [topology], []
+        for _ in range(nb_levels - 1):
+            fine, link = subdivide(levels[-1])
+            levels.append(fine)
+            maps.append(link)
+        return cls(levels, maps)
+
+    def __len__(self) -> int:
+        return len(self.levels)
+
+    def __getitem__(self, level: int) -> Topology:
+        return self.levels[level]
+
+    def map_to(self, level: int) -> MeshMap:
+        """The map from level `level - 1` to level `level`."""
+        level = level % len(self)
+        if level < 1:
+            raise IndexError("Level 0 has no coarser level")
+        return self.maps[level - 1]
+
+    def upsample(
+        self, x: torch.Tensor, level: int, target: int | None = None
+    ) -> torch.Tensor:
+        """
+        Interpolate values of `level` at the vertices of a finer level.
+
+        Parameters
+        ----------
+        x : (..., V_level, C) tensor
+        level : int
+        target : int, optional
+            Default: `level + 1`.
+
+        Returns
+        -------
+        y : (..., V_target, C) tensor
+        """
+        level = level % len(self)
+        target = level + 1 if target is None else target % len(self)
+        for fine in range(level + 1, target + 1):
+            x = self.map_to(fine).upsample(x)
+        return x
+
+    def restrict(
+        self, x: torch.Tensor, level: int, target: int | None = None
+    ) -> torch.Tensor:
+        """
+        Average values of `level` at the vertices of a coarser level (see
+        [`MeshMap.restrict`][]).
+
+        Parameters
+        ----------
+        x : (..., V_level, C) tensor
+        level : int
+        target : int, optional
+            Default: `level - 1`.
+
+        Returns
+        -------
+        y : (..., V_target, C) tensor
+        """
+        level = level % len(self)
+        target = level - 1 if target is None else target % len(self)
+        for fine in range(level, target, -1):
+            x = self.map_to(fine).restrict(x)
+        return x
+
+    def pool(
+        self, x: torch.Tensor, level: int, reduce: str = "max"
+    ) -> torch.Tensor:
+        """Pool values from `level` to `level - 1` (see
+        [`MeshMap.pool`][])."""
+        return self.map_to(level).pool(x, reduce)
+
+    def unpool(
+        self, x: torch.Tensor, level: int, reduce: str = "max"
+    ) -> torch.Tensor:
+        """Unpool values from `level - 1` to `level` (see
+        [`MeshMap.unpool`][])."""
+        return self.map_to(level).unpool(x, reduce)
 
 
 def subdivide(topology: Topology) -> tuple[Topology, MeshMap]:

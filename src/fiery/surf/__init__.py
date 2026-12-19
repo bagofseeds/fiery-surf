@@ -49,7 +49,13 @@ from __future__ import annotations
 
 from . import functional
 from .mesh import Mesh, stack
-from .topology import MeshMap, Topology, as_topology, subdivide
+from .topology import (
+    MeshMap,
+    MeshPyramid,
+    Topology,
+    as_topology,
+    subdivide,
+)
 
 try:
     from ._version import __version__
@@ -59,6 +65,7 @@ except ImportError:  # pragma: no cover - not installed
 __all__ = [
     "Mesh",
     "MeshMap",
+    "MeshPyramid",
     "Topology",
     "__version__",
     "as_topology",
