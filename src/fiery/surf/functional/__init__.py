@@ -47,6 +47,8 @@ which are then shared between calls instead of being computed by each.
   deformations, Jacobians;
 - [`volumes`][fiery.surf.functional.volumes]: values and gradients of
   volumes at points of surfaces;
+- [`clusters`][fiery.surf.functional.clusters]: connected components
+  of masks of vertices;
 - [`comparison`][fiery.surf.functional.comparison]: distances between
   surfaces (Hausdorff, HD95, ASSD, Chamfer);
 - [`nearest`][fiery.surf.functional.nearest]: exact nearest vertices
@@ -87,6 +89,7 @@ from .barycentric import (
     resample,
     sample_points,
 )
+from .clusters import Clusters, clusters
 from .comparison import SurfaceComparison, compare_surfaces, point_to_surface
 from .curvature import (
     curvature,
@@ -162,6 +165,7 @@ from .parametrization import flatten_disc
 from .spectral import fwhm_to_time, smooth_fwhm
 
 __all__ = [
+    "Clusters",
     "Decimation",
     "Distortion",
     "FLOW_OUTPUTS",
@@ -177,6 +181,7 @@ __all__ = [
     "barycentric_coordinates",
     "centroid",
     "closest_points_on_triangles",
+    "clusters",
     "compare_surfaces",
     "corner_angles",
     "cotangents",

@@ -16,3 +16,7 @@
 ::: fiery.surf.io.volinfo
     options:
       heading_level: 2
+
+::: fiery.surf.io.annot
+    options:
+      heading_level: 2
