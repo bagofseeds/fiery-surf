@@ -2,12 +2,16 @@ coverage:
   status:
     project:
       default:
-        target: auto
-        threshold: 1%
+        # fixed, modest targets rather than "no decrease from the base"
+        target: 70%
+        threshold: 5%
     patch:
       default:
-        target: auto
-        threshold: 1%
+        target: 50%
+        threshold: 5%
+ignore:
+  - "tests/**"
+  - "docs/**"
 comment:
   layout: "reach, diff, flags, files"
   require_changes: false

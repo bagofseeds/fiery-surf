@@ -1,9 +1,12 @@
-"""Template smoke tests."""
+"""Smoke tests: the package and its subpackages import."""
 
 import importlib
 
+import pytest
 
-def test_template_submodule_is_importable() -> None:
-    """The template package should be importable after installation."""
-    module = importlib.import_module("fiery.things")
-    assert module is not None
+
+@pytest.mark.parametrize(
+    "name", ["fiery.surf", "fiery.surf.functional", "fiery.surf.io"]
+)
+def test_importable(name: str) -> None:
+    assert importlib.import_module(name) is not None

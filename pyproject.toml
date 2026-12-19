@@ -1,16 +1,16 @@
 [project]
-name = "fiery-things"
+name = "fiery-surf"
 # Replace these template contacts before publishing.
 authors = [
-    {name = "Your Name", email = "your.email@example.com"},
+    {name = "Yael Balbastre"},
 ]
 maintainers = [
-    {name = "Your Name", email = "your.email@example.com"},
+    {name = "Yael Balbastre"},
 ]
-description = "Template package for fiery.things"
+description = "Triangle meshes and surfaces in PyTorch"
 readme = "README.md"
 license = {text = "MIT"}
-keywords = ["fiery", "template", "pytorch", "torch"]
+keywords = ["fiery", "pytorch", "torch", "mesh", "surface", "cortex", "freesurfer"]
 classifiers = [
     "Development Status :: 1 - Planning",
     "Intended Audience :: Developers",
@@ -18,23 +18,41 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Image Processing",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
 ]
 dynamic = ["version"]
-requires-python = ">=3.6"
+requires-python = ">=3.7"
 dependencies = [
-    "torch>=1.3",
+    "torch>=1.4",
 ]
 
 [project.urls]
-Homepage = "https://github.com/bagofseeds/fiery-things"
-Documentation = "https://github.com/bagofseeds/fiery-things#readme"
-Issues = "https://github.com/bagofseeds/fiery-things/issues"
-Repository = "https://github.com/bagofseeds/fiery-things"
+Homepage = "https://github.com/bagofseeds/fiery-surf"
+Documentation = "https://github.com/bagofseeds/fiery-surf#readme"
+Issues = "https://github.com/bagofseeds/fiery-surf/issues"
+Repository = "https://github.com/bagofseeds/fiery-surf"
 
 [project.optional-dependencies]
+# GIfTI and MGH files (FreeSurfer surfaces and curv files need nothing)
+io = [
+    "nibabel",
+]
+# direct (sparse LU) solves in spherical maps; conjugate gradient otherwise
+scipy = [
+    "scipy",
+]
+# Optional, not on PyPI yet (install from GitHub): fiery-interpol (spline
+# interpolation of volumes at vertices), fiery-distmap (far field of
+# distance volumes).
+all = [
+    "nibabel",
+    "scipy",
+]
 test = [
     "pytest>=7",
+    "nibabel",
+    "scipy",
 ]
 
 [build-system]
@@ -47,6 +65,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -65,7 +84,11 @@ dirty = "{base_version}+{distance}.{vcs}{rev}.dirty"
 distance-dirty = "{base_version}+{distance}.{vcs}{rev}.dirty"
 
 [tool.versioningit.write]
-file = "src/fiery/things/_version.py"
+file = "src/fiery/surf/_version.py"
+
+[tool.coverage.run]
+source = ["fiery.surf"]
+omit = ["tests/*", "*/_version.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -88,3 +111,5 @@ ignore = [
 [tool.codespell]
 check-filenames = true
 skip = ".git,*.egg-info,build,dist,*.pdf,*.svg,*.ipynb"
+# sparse "COO" matrices
+ignore-words-list = "coo"
