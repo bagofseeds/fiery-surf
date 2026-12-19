@@ -47,6 +47,8 @@ which are then shared between calls instead of being computed by each.
   deformations, Jacobians;
 - [`volumes`][fiery.surf.functional.volumes]: values and gradients of
   volumes at points of surfaces;
+- [`intersections`][fiery.surf.functional.intersections]:
+  self-intersections (spatial hash and exact tests);
 - [`ico`][fiery.surf.functional.ico]: icospheres.
 
 Memory: no function holds more than a few arrays of the size of the
@@ -110,6 +112,7 @@ from .inflation import (
     spherize,
     spring_energy,
 )
+from .intersections import Intersections, self_intersections
 from .metrics import (
     FLOW_OUTPUTS,
     MIDTHICKNESS_METHODS,
@@ -135,6 +138,7 @@ __all__ = [
     "FLOW_OUTPUTS",
     "FlowMeasures",
     "Inflated",
+    "Intersections",
     "Location",
     "MIDTHICKNESS_METHODS",
     "THICKNESS_METHODS",
@@ -156,9 +160,11 @@ __all__ = [
     "flatness",
     "flatten_disc",
     "flow_drift",
+    "flows",
     "gaussian_curvature",
     "geodesic_distance",
     "gradient",
+    "harmonics",
     "icosahedron",
     "icosphere",
     "inflate",
@@ -178,15 +184,13 @@ __all__ = [
     "normalize_area",
     "principal_curvatures",
     "quadric_fit",
+    "regularisers",
     "resample",
     "sample_points",
+    "self_intersections",
     "singular_values",
-    "flows",
-    "harmonics",
-    "regularisers",
     "spectral",
     "sphere",
-    "volumes",
     "spherize",
     "spring_energy",
     "stiffness",
@@ -196,4 +200,5 @@ __all__ = [
     "vertex_normals",
     "vertex_to_face",
     "vertex_volumes",
+    "volumes",
 ]

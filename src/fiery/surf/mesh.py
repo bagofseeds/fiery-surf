@@ -845,6 +845,17 @@ class Mesh:
             volume, self.coords, affine, order, bound
         )
 
+    def self_intersections(self, **kwargs) -> F.Intersections:
+        """
+        Pairs of triangles that cross each other (see
+        [`self_intersections`][fiery.surf.functional.intersections.self_intersections]).
+
+        Returns
+        -------
+        intersections : Intersections
+        """
+        return F.self_intersections(self.coords, self.topology, **kwargs)
+
     # ------------------------------------------------------------------
     # Planar maps and spherical harmonics
     # ------------------------------------------------------------------

@@ -99,7 +99,7 @@ def movedim(x: torch.Tensor, source: int, destination: int) -> torch.Tensor:
     return x.permute(order)
 
 
-def floor_divide(a: torch.Tensor, b: int) -> torch.Tensor:
+def floor_divide(a: torch.Tensor, b: int | torch.Tensor) -> torch.Tensor:
     """Floor division of non-negative integers (`rounding_mode`, torch ≥
     1.8; older `//` truncates, which is the same for non-negative
     values)."""

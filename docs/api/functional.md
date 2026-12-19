@@ -64,3 +64,7 @@
 ::: fiery.surf.functional.volumes
     options:
       heading_level: 2
+
+::: fiery.surf.functional.intersections
+    options:
+      heading_level: 2
