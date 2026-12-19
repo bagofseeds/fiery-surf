@@ -29,6 +29,12 @@ polynomials in `z`, by the usual stable recurrences. There is no
 `atan2`: the basis is smooth (and differentiable) everywhere, including
 at the poles.
 
+Rotations
+---------
+Rotating a field mixes the coefficients of each degree among themselves:
+[`sh_rotation`][] gives the (block-diagonal, orthogonal) matrix, and
+[`sh_rotate`][] applies it.
+
 Analysis
 --------
 The coefficients of a field sampled at the vertices of a spherical mesh
@@ -56,15 +62,18 @@ import math
 
 import torch
 
-from .._compat import solve
+from .._compat import eigh, solve
 from ..topology import TopologyLike
 from .geometry import vertex_areas
 
 __all__ = [
+    "gauss_legendre",
     "sh_analysis",
     "sh_degrees",
     "sh_eigenvalues",
     "sh_power",
+    "sh_rotate",
+    "sh_rotation",
     "sh_smooth",
     "sh_synthesis",
     "spherical_harmonics",
@@ -305,3 +314,106 @@ def _degree_of(coefficients: torch.Tensor) -> int:
     if (degree + 1) ** 2 != count:
         raise ValueError(f"Expected (L + 1)² coefficients, got {count}")
     return degree
+
+
+def gauss_legendre(
+    nb_nodes: int, dtype: torch.dtype = torch.float64
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Gauss–Legendre quadrature on `[-1, 1]` (Golub–Welsch: eigenvalues of
+    the Jacobi matrix of the Legendre polynomials): exact for
+    polynomials of degree up to `2 n - 1`.
+
+    Parameters
+    ----------
+    nb_nodes : int
+    dtype : torch.dtype
+
+    Returns
+    -------
+    nodes : (n,) tensor
+        In increasing order.
+    weights : (n,) tensor
+        They sum to 2.
+    """
+    k = torch.arange(1, nb_nodes, dtype=torch.float64)
+    beta = k / (4 * k * k - 1).sqrt()
+    jacobi = torch.diag(beta, 1) + torch.diag(beta, -1)
+    nodes, vectors = eigh(jacobi)
+    weights = 2 * vectors[0] ** 2
+    return nodes.to(dtype), weights.to(dtype)
+
+
+def _sphere_quadrature(degree: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Points and weights that integrate exactly, over the unit sphere,
+    the polynomials of degree up to `2 L` (products of two harmonics of
+    degree up to `L`): Gauss–Legendre in `z` and equispaced longitudes."""
+    z, wz = gauss_legendre(degree + 1)
+    nb_phi = 2 * degree + 2
+    phi = torch.arange(nb_phi, dtype=torch.float64) * (2 * math.pi / nb_phi)
+    radial = (1 - z * z).clamp_min(0).sqrt()
+    points = torch.stack(
+        [
+            radial[:, None] * torch.cos(phi)[None],
+            radial[:, None] * torch.sin(phi)[None],
+            z[:, None].expand(-1, nb_phi),
+        ],
+        -1,
+    ).reshape(-1, 3)
+    weights = (wz[:, None] * (2 * math.pi / nb_phi)).expand(-1, nb_phi)
+    return points, weights.reshape(-1)
+
+
+def sh_rotation(rotation: torch.Tensor, degree: int) -> torch.Tensor:
+    """
+    Matrix that rotates spherical-harmonic coefficients: if `c` are the
+    coefficients of a field `f`, `D c` are those of the rotated field
+    `x ↦ f(Rᵀ x)` (`f` carried by the rotation `R`).
+
+    It is block-diagonal (each degree is mixed with itself only) and
+    orthogonal. Its entries `D_jk = ∫ Y_j(x) Y_k(Rᵀ x) dx` are computed by
+    a quadrature that is exact for these integrands (see
+    [`gauss_legendre`][]), in float64.
+
+    Parameters
+    ----------
+    rotation : (3, 3) tensor
+    degree : int
+
+    Returns
+    -------
+    matrix : ((L + 1)², (L + 1)²) tensor
+        In the dtype and on the device of `rotation`.
+    """
+    rotation = torch.as_tensor(rotation)
+    r = rotation.detach().to("cpu", torch.float64)
+    points, weights = _sphere_quadrature(degree)
+    basis = spherical_harmonics(points, degree)
+    rotated = spherical_harmonics(points @ r, degree)  # rows: (Rᵀ x)ᵀ
+    matrix = basis.T @ (weights[:, None] * rotated)
+    ell, _ = sh_degrees(degree)
+    matrix = matrix * (ell[:, None] == ell[None, :]).to(matrix)
+    dtype = (
+        rotation.dtype if rotation.dtype.is_floating_point else torch.float64
+    )
+    return matrix.to(rotation.device, dtype)
+
+
+def sh_rotate(
+    coefficients: torch.Tensor, rotation: torch.Tensor
+) -> torch.Tensor:
+    """
+    Coefficients of a field rotated by `R` (see [`sh_rotation`][]).
+
+    Parameters
+    ----------
+    coefficients : ((L + 1)²,) or ((L + 1)², C) tensor
+    rotation : (3, 3) tensor
+
+    Returns
+    -------
+    coefficients : ((L + 1)²,) or ((L + 1)², C) tensor
+    """
+    degree = _degree_of(coefficients)
+    matrix = sh_rotation(rotation, degree).to(coefficients)
+    return matrix @ coefficients

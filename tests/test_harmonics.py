@@ -184,3 +184,36 @@ def test_smooth_fwhm_has_the_requested_width() -> None:
     area = vertex_areas(coords, faces)
     assert float((area * smooth).sum()) == pytest.approx(float(area[source]))
     assert Sp.fwhm_to_time(fwhm) == pytest.approx(fwhm**2 / (16 * math.log(2)))
+
+
+def test_gauss_legendre() -> None:
+    nodes, weights = H.gauss_legendre(5)
+    assert float(weights.sum()) == pytest.approx(2.0)
+    # exact for degree 9: ∫ x⁸ = 2 / 9
+    assert float((weights * nodes**8).sum()) == pytest.approx(2 / 9)
+
+
+def test_sh_rotations() -> None:
+    from fiery.surf.functional.sphere import axis_angle_rotation
+
+    x, _ = icosphere(4, F64)
+    r1 = axis_angle_rotation(torch.tensor([0.3, -0.5, 0.8], dtype=F64), 1.1)
+    r2 = axis_angle_rotation(torch.tensor([1.0, 0.0, 0.0], dtype=F64), 0.3)
+    generator = torch.Generator().manual_seed(0)
+    coefficients = torch.randn(81, 2, dtype=F64, generator=generator)  # L = 8
+    rotated = H.sh_rotate(coefficients, r1)
+    # the rotated field is f(Rᵀ x): its synthesis at x is f at Rᵀ x
+    assert torch.allclose(
+        H.sh_synthesis(rotated, x), H.sh_synthesis(coefficients, x @ r1)
+    )
+    d1, d2 = H.sh_rotation(r1, 8), H.sh_rotation(r2, 8)
+    assert torch.allclose(d1 @ d1.T, torch.eye(81, dtype=F64), atol=1e-12)
+    assert torch.allclose(H.sh_rotation(r1 @ r2, 8), d1 @ d2, atol=1e-12)
+    assert torch.allclose(H.sh_power(rotated), H.sh_power(coefficients))
+    eye = torch.eye(3, dtype=F64)
+    assert torch.allclose(
+        H.sh_rotation(eye, 8), torch.eye(81, dtype=F64), atol=1e-12
+    )
+    # block-diagonal: degrees are not mixed
+    ell, _ = H.sh_degrees(8)
+    assert float(d1[ell[:, None] != ell[None, :]].abs().max()) == 0

@@ -19,6 +19,7 @@ from .._linalg import dot
 
 __all__ = [
     "angle",
+    "axis_angle_rotation",
     "cartesian",
     "exp_map",
     "great_circle_distance",
@@ -421,3 +422,27 @@ def mobius_centre(
             break
         out = mobius_translation(out, centre)
     return out * radius
+
+
+def axis_angle_rotation(
+    axis: torch.Tensor, angle: float | torch.Tensor
+) -> torch.Tensor:
+    """
+    Rotation by an angle about an axis (right-handed; Rodrigues'
+    formula).
+
+    Parameters
+    ----------
+    axis : (..., 3) tensor
+        Normalised here.
+    angle : float or (...) tensor
+        In radians.
+
+    Returns
+    -------
+    rotation : (..., 3, 3) tensor
+    """
+    axis = torch.as_tensor(axis)
+    axis = axis / axis.norm(dim=-1, keepdim=True)
+    angle = torch.as_tensor(angle, dtype=axis.dtype, device=axis.device)
+    return _axis_angle(axis, angle)

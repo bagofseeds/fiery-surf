@@ -35,7 +35,7 @@ which are then shared between calls instead of being computed by each.
   spherical triangles;
 - [`harmonics`][fiery.surf.functional.harmonics]: real spherical
   harmonics, analysis and synthesis of fields on spherical meshes,
-  power spectra, smoothing;
+  rotations, power spectra, smoothing;
 - [`spectral`][fiery.surf.functional.spectral]: Laplace–Beltrami
   eigenmodes, fields in their basis, heat diffusion, heat kernel
   signatures;
