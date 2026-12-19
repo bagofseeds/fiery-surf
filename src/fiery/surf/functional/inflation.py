@@ -144,6 +144,7 @@ def inflate_cmcf(
     tol: float = 1e-2,
     max_iter: int = 100,
     target_flatness: float = 0.0,
+    delaunay: bool = True,
 ) -> Inflated:
     """
     Inflate a surface by conformalized mean-curvature flow.
@@ -169,6 +170,12 @@ def inflate_cmcf(
     target_flatness : float
         If positive, stop earlier when the [`flatness`][] of the surface
         reaches this value.
+    delaunay : bool
+        Build the stiffness matrix on the intrinsic Delaunay
+        triangulation of the surface (see
+        [`intrinsic`][fiery.surf.functional.intrinsic]): without it,
+        obtuse triangles (e.g. on the walls of deep sulci) give negative
+        weights, which can fold triangles.
 
     Returns
     -------
@@ -178,7 +185,7 @@ def inflate_cmcf(
     x, center, scale = normalize_area(coords, topology)
     sulc = coords.new_zeros(len(coords))
 
-    flow = _cmcf_steps(x, step_size, tol, max_iter, topology)
+    flow = _cmcf_steps(x, step_size, tol, max_iter, topology, False, delaunay)
     for _ in range(steps):
         if target_flatness and flatness(x, topology) <= target_flatness:
             break
@@ -196,6 +203,7 @@ def _cmcf_steps(
     max_iter: int,
     topology: Topology,
     direct: bool = False,
+    delaunay: bool = True,
 ) -> Iterator[tuple[torch.Tensor, ...]]:
     """
     Steps of the conformalized mean-curvature flow of a surface scaled
@@ -220,9 +228,11 @@ def _cmcf_steps(
     mass : (V, 1) tensor
         Vertex areas before the step.
     """
-    stiff = stiffness(x, topology)
+    stiff = stiffness(x, topology, delaunay)
     system = VertexOperator(
-        stiff.diagonal.mul_(step_size), stiff.weights.mul_(step_size), topology
+        stiff.diagonal.mul_(step_size),
+        stiff.weights.mul_(step_size),
+        stiff.topology,
     )
     del stiff
     displacement = None
@@ -296,6 +306,7 @@ def spherize(
     solver: str = "auto",
     check: bool = True,
     mobius: bool = False,
+    delaunay: bool = True,
 ) -> torch.Tensor:
     """
     Map a closed surface of genus 0 onto a sphere, by conformalized
@@ -338,6 +349,10 @@ def spherize(
         (`'direct'`: much faster, always on the CPU, needs SciPy and, on
         Linux, torch 2.0) or by conjugate gradient (`'cg'`). `'auto'`:
         direct if possible.
+    delaunay : bool
+        Build the stiffness matrix on the intrinsic Delaunay
+        triangulation of the surface (no negative weights, which can
+        fold triangles).
     mobius : bool
         Möbius-centre the map (see
         [`mobius_centre`][fiery.surf.functional.sphere.mobius_centre]),
@@ -365,7 +380,7 @@ def spherize(
     x, _, _ = normalize_area(coords, topology)
 
     direct = _use_direct(solver)
-    flow = _cmcf_steps(x, step_size, tol, max_iter, topology, direct)
+    flow = _cmcf_steps(x, step_size, tol, max_iter, topology, direct, delaunay)
     for step in range(max_steps):
         previous = x
         x, _, _, mass = next(flow)

@@ -10,7 +10,9 @@ neighbours, which is a linear system:
   orientation (the map is bijective), whatever the geometry, but angles
   and areas are distorted;
 - `'cotangent'` weights (a discrete harmonic map, Pinkall and Polthier):
-  closer to a conformal map, but triangles with obtuse angles can flip.
+  closer to a conformal map; on the intrinsic Delaunay triangulation
+  (default), its weights are non-negative and it is bijective too
+  (otherwise, triangles with obtuse angles can flip).
 
 The distortion of the result is measured by
 [`distortion`][fiery.surf.functional.differential.distortion]. Closed
@@ -47,6 +49,7 @@ def flatten_disc(
     topology: TopologyLike,
     weights: str = "cotangent",
     solver: str = "auto",
+    delaunay: bool = True,
     tol: float = 1e-10,
     max_iter: int = 10000,
 ) -> torch.Tensor:
@@ -66,6 +69,10 @@ def flatten_disc(
         boundary.
     weights : {'cotangent', 'uniform'}
         Harmonic map, or Tutte's embedding.
+    delaunay : bool
+        For the harmonic map: cotangent weights of the intrinsic
+        Delaunay triangulation, which are non-negative (the map is then
+        bijective, as Tutte's, and close to conformal).
     solver : {'auto', 'direct', 'cg'}
         Factorise the matrix (needs SciPy and, on Linux, torch 2.0) or
         conjugate gradient. `'auto'`: direct if possible.
@@ -106,7 +113,7 @@ def flatten_disc(
 
     # interior: weighted means of the neighbours (L uv = 0 inside)
     if weights == "cotangent":
-        laplacian = stiffness(coords, topology)
+        laplacian = stiffness(coords, topology, delaunay)
     else:
         used = (topology.neighbors < nv).to(coords)
         laplacian = VertexOperator(used.sum(-1), -used, topology)

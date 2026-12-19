@@ -57,6 +57,8 @@ which are then shared between calls instead of being computed by each.
   quadric-error edge collapses (parallel passes);
 - [`distance`][fiery.surf.functional.distance]: signed distances to
   closed surfaces, at points and on volumes;
+- [`intrinsic`][fiery.surf.functional.intrinsic]: intrinsic Delaunay
+  triangulations and their Laplacian (no negative weights);
 - [`intersections`][fiery.surf.functional.intersections]:
   self-intersections (spatial hash and exact tests);
 - [`ico`][fiery.surf.functional.ico]: icospheres.
@@ -142,6 +144,12 @@ from .inflation import (
     spring_energy,
 )
 from .intersections import Intersections, self_intersections
+from .intrinsic import (
+    IntrinsicTriangulation,
+    cotangents_from_lengths,
+    intrinsic_delaunay,
+    intrinsic_stiffness,
+)
 from .metrics import (
     FLOW_OUTPUTS,
     MIDTHICKNESS_METHODS,
@@ -172,6 +180,7 @@ __all__ = [
     "FlowMeasures",
     "Inflated",
     "Intersections",
+    "IntrinsicTriangulation",
     "Location",
     "MIDTHICKNESS_METHODS",
     "Pseudonormals",
@@ -185,6 +194,7 @@ __all__ = [
     "compare_surfaces",
     "corner_angles",
     "cotangents",
+    "cotangents_from_lengths",
     "curvature",
     "curvature_mode",
     "decimate",
@@ -211,6 +221,8 @@ __all__ = [
     "inflate_cmcf",
     "inflate_freesurfer",
     "interpolate",
+    "intrinsic_delaunay",
+    "intrinsic_stiffness",
     "iter_icospheres",
     "jacobians",
     "locate",

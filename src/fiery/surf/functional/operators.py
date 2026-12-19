@@ -179,6 +179,7 @@ def _edge_weights(values: torch.Tensor, topology: Topology) -> torch.Tensor:
 def stiffness(
     coords: torch.Tensor,
     topology: TopologyLike,
+    delaunay: bool = False,
 ) -> VertexOperator:
     """
     Stiffness matrix of linear finite elements (the cotangent Laplacian).
@@ -188,16 +189,30 @@ def stiffness(
     `S[i, i] = -sum_j S[i, j]`: symmetric, positive semi-definite, with
     the constant vectors as null space (for a connected mesh).
 
+    With `delaunay`, the matrix is built on the intrinsic Delaunay
+    triangulation of the mesh (see
+    [`intrinsic`][fiery.surf.functional.intrinsic]): same surface, no
+    negative weights (which can fold the maps that the matrix defines),
+    and the sparsity of that triangulation (`operator.topology`).
+
     Parameters
     ----------
     coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
+    delaunay : bool
+        Use the intrinsic Delaunay triangulation (a single mesh only).
 
     Returns
     -------
     stiffness : VertexOperator
     """
+    if delaunay:
+        from .intrinsic import intrinsic_stiffness
+
+        if coords.dim() != 2:
+            raise ValueError("Intrinsic Delaunay needs a single mesh")
+        return intrinsic_stiffness(coords, topology)
     topology = as_topology(topology, coords.shape[-2])
     half_cot = cotangents(coords, topology).mul_(-0.5)
     weights = _edge_weights(half_cot, topology).to(coords.device)
