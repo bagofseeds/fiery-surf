@@ -31,7 +31,8 @@ maps, flattening) return values at the same vertices, to use with the
 original faces. Guarantees hold for the intrinsic triangles: maps built
 with it fold far fewer of the original triangles (half as many, on a
 synthetic cortex with deep sulci), but not necessarily none; see the
-fold barrier of [`inflate_cmcf`][fiery.surf.functional.inflation.inflate_cmcf].
+fold barrier
+[`folding_energy`][fiery.surf.functional.inflation.folding_energy].
 
 References
 ----------

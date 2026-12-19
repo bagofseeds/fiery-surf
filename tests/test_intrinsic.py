@@ -85,3 +85,35 @@ def test_delaunay_reduces_folds() -> None:
     plain = folds(inflate_cmcf(coords, faces, delaunay=False).vertices)
     fixed = folds(inflate_cmcf(coords, faces, delaunay=True).vertices)
     assert fixed < plain
+
+
+def test_folding_energy() -> None:
+    from fiery.surf.functional.inflation import folding_energy
+
+    x, faces = icosphere(3, F64)
+    centres = x[faces].mean(1)
+    radial = centres / centres.norm(dim=-1, keepdim=True)
+    assert float(folding_energy(x, faces, radial)) == 0
+    # a vertex pushed sideways past one of its neighbours: triangles on
+    # that side turn over
+    ring = faces[(faces == 0).any(-1)].unique()
+    neighbour = int(ring[ring != 0][0])
+    folded = x.clone()
+    folded[0] = x[0] + 2.5 * (x[neighbour] - x[0])
+    energy = folding_energy(folded, faces, radial)
+    assert float(energy) > 0
+    # descending its gradient unfolds them
+    leaf = folded.clone().requires_grad_()
+    (grad,) = torch.autograd.grad(folding_energy(leaf, faces, radial), leaf)
+    moved = folded - 1e-3 * grad / grad.norm(dim=-1).max()
+    assert float(folding_energy(moved, faces, radial)) < float(energy)
+
+
+def test_freesurfer_inflation_reference() -> None:
+    from fiery.surf.functional import inflate_freesurfer
+
+    coords, faces = _folded(3)
+    default = inflate_freesurfer(coords, faces, steps=5).vertices
+    same = inflate_freesurfer(coords, faces, steps=5, reference=2 * coords)
+    # lengths are scaled to the input's area: a scaled reference is the same
+    assert torch.allclose(same.vertices, default)

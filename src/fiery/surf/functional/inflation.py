@@ -69,6 +69,7 @@ __all__ = [
     "Inflated",
     "edge_lengths",
     "flatness",
+    "folding_energy",
     "inflate",
     "inflate_cmcf",
     "inflate_freesurfer",
@@ -192,8 +193,42 @@ def inflate_cmcf(
         x, displacement, normals, _ = next(flow)
         sulc.add_(dot(displacement, normals))
     flow.close()
-
     return Inflated(torch.addcmul(center, x, scale), sulc.mul_(scale))
+
+
+def folding_energy(
+    coords: torch.Tensor,
+    topology: TopologyLike,
+    reference: torch.Tensor,
+    margin: float = 0.1,
+) -> torch.Tensor:
+    """
+    Barrier against folded triangles: `Σ_f relu(margin ā - s_f)² / ā`,
+    with `s_f` the area of triangle `f` signed by a reference
+    orientation (positive when its normal agrees with the reference,
+    negative when it is folded), and `ā` the mean triangle area.
+
+    Parameters
+    ----------
+    coords : (V, 3) tensor
+    topology : Topology or (F, 3) integer tensor
+    reference : (F, 3) tensor
+        Unit reference orientation of each triangle, e.g. the mean of
+        the (smooth) vertex normals of its corners, or the radial
+        direction on a sphere.
+    margin : float
+        Penalise triangles whose signed area is below this fraction of
+        the mean area.
+
+    Returns
+    -------
+    energy : () tensor
+    """
+    normals = face_normals(coords, topology)
+    signed = 0.5 * dot(normals, reference)
+    mean = normals.norm(dim=-1).mean().detach() / 2
+    gap = (margin * mean - signed).clamp_min(0)
+    return (gap * gap).sum() / mean
 
 
 def _cmcf_steps(
@@ -566,6 +601,7 @@ def inflate_freesurfer(
     distortion: float = 0.1,
     step_size: float = 1.0,
     target_flatness: float = 0.008,
+    reference: torch.Tensor | None = None,
 ) -> Inflated:
     """
     Inflate a surface by descent of a spring and a metric-distortion
@@ -597,6 +633,13 @@ def inflate_freesurfer(
     step_size : float
         Initial step, relative to `n / (max degree)` (whose spring step
         moves each vertex to the centroid of its neighbours).
+    target_flatness : float
+        Stop when the [`flatness`][] of the surface reaches this value.
+    reference : (V, 3) tensor, optional
+        Surface whose edge lengths (scaled to the area of the input) the
+        metric distortion keeps (default: the input's): e.g. the
+        original surface, when refining an inflation from another
+        method.
 
     Returns
     -------
@@ -604,7 +647,13 @@ def inflate_freesurfer(
     """
     topology = as_topology(topology, len(coords))
     center, area = _centroid_and_area(coords, topology)
-    target = edge_lengths(coords, topology)
+    if reference is None:
+        target = edge_lengths(coords, topology)
+    else:
+        # lengths of the reference, scaled to the area of the input
+        _, reference_area = _centroid_and_area(reference, topology)
+        scale = (area / reference_area).sqrt()
+        target = edge_lengths(reference, topology) * scale
     nb_edges = float(topology.degree.sum()) / 2
     base = nb_edges / float(topology.degree.max())
 
