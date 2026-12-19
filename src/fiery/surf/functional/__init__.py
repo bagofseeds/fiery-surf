@@ -35,7 +35,7 @@ which are then shared between calls instead of being computed by each.
   spherical triangles;
 - [`harmonics`][fiery.surf.functional.harmonics]: real spherical
   harmonics, analysis and synthesis of fields on spherical meshes,
-  power spectra, smoothing;
+  rotations, power spectra, smoothing;
 - [`spectral`][fiery.surf.functional.spectral]: Laplace–Beltrami
   eigenmodes, fields in their basis, heat diffusion, heat kernel
   signatures;
@@ -47,6 +47,12 @@ which are then shared between calls instead of being computed by each.
   deformations, Jacobians;
 - [`volumes`][fiery.surf.functional.volumes]: values and gradients of
   volumes at points of surfaces;
+- [`clusters`][fiery.surf.functional.clusters]: connected components
+  of masks of vertices;
+- [`comparison`][fiery.surf.functional.comparison]: distances between
+  surfaces (Hausdorff, HD95, ASSD, Chamfer);
+- [`nearest`][fiery.surf.functional.nearest]: exact nearest vertices
+  (spatial grid);
 - [`decimation`][fiery.surf.functional.decimation]: simplification by
   quadric-error edge collapses (parallel passes);
 - [`distance`][fiery.surf.functional.distance]: signed distances to
@@ -54,6 +60,16 @@ which are then shared between calls instead of being computed by each.
 - [`intersections`][fiery.surf.functional.intersections]:
   self-intersections (spatial hash and exact tests);
 - [`ico`][fiery.surf.functional.ico]: icospheres.
+
+Batches: the functions that compute local quantities (geometry,
+operators, curvatures, energies, measures between surfaces, the
+differential geometry of maps, spherical harmonics, sampling of volumes)
+take coordinates with leading batch dimensions, `(..., V, 3)`: several
+meshes with the same faces (e.g. the outputs of a network for a batch of
+subjects on a template topology). The iterative algorithms (inflation,
+spherical maps, geodesic distances, flattening, diffusion, eigenmodes,
+decimation, location of points, flows, distances to surfaces) work on one
+mesh at a time.
 
 Memory: no function holds more than a few arrays of the size of the
 vertices or faces at a time. Neighbourhoods are processed one column of
@@ -63,7 +79,7 @@ of vertices.
 
 from __future__ import annotations
 
-from . import harmonics, spectral, sphere
+from . import flows, harmonics, regularisers, spectral, sphere, volumes
 from .barycentric import (
     Location,
     barycentric_coordinates,
@@ -73,6 +89,8 @@ from .barycentric import (
     resample,
     sample_points,
 )
+from .clusters import Clusters, clusters
+from .comparison import SurfaceComparison, compare_surfaces, point_to_surface
 from .curvature import (
     curvature,
     curvature_mode,
@@ -135,6 +153,7 @@ from .metrics import (
     thickness,
     vertex_volumes,
 )
+from .nearest import nearest_vertex
 from .operators import (
     VertexOperator,
     cotangents,
@@ -143,8 +162,10 @@ from .operators import (
     stiffness,
 )
 from .parametrization import flatten_disc
+from .spectral import fwhm_to_time, smooth_fwhm
 
 __all__ = [
+    "Clusters",
     "Decimation",
     "Distortion",
     "FLOW_OUTPUTS",
@@ -154,11 +175,14 @@ __all__ = [
     "Location",
     "MIDTHICKNESS_METHODS",
     "Pseudonormals",
+    "SurfaceComparison",
     "THICKNESS_METHODS",
     "VertexOperator",
     "barycentric_coordinates",
     "centroid",
     "closest_points_on_triangles",
+    "clusters",
+    "compare_surfaces",
     "corner_angles",
     "cotangents",
     "curvature",
@@ -176,6 +200,7 @@ __all__ = [
     "flatten_disc",
     "flow_drift",
     "flows",
+    "fwhm_to_time",
     "gaussian_curvature",
     "geodesic_distance",
     "gradient",
@@ -194,9 +219,11 @@ __all__ = [
     "metric_distortion_energy",
     "metric_tensors",
     "midthickness",
+    "nearest_vertex",
     "nearest_vertices",
     "nested_dissection",
     "normalize_area",
+    "point_to_surface",
     "principal_curvatures",
     "pseudonormals",
     "quadric_fit",
@@ -206,6 +233,7 @@ __all__ = [
     "self_intersections",
     "signed_distance",
     "singular_values",
+    "smooth_fwhm",
     "spectral",
     "sphere",
     "spherize",

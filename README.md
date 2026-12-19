@@ -81,12 +81,18 @@ a topology shared by several meshes is never moved under their feet.
   factors. Spherical coordinates, exponential and logarithmic maps,
   great-circle distances.
 - **Flattening** of disc-like patches (Tutte, harmonic).
+- **Surface comparisons**: Hausdorff distance and its percentiles (HD95),
+  average symmetric surface distance, Chamfer distance; exact nearest
+  vertices (spatial grid).
+- **Smoothing by FWHM** along the surface (heat diffusion), and clusters of
+  masks of vertices.
+- **Möbius centring** of conformal spherical maps.
 - **Points on surfaces**: location (closest point, or radial for spheres),
   barycentric interpolation, resampling between meshes (as `mri_surf2surf`
   through spherical registrations), uniform random points.
 - **Spherical harmonics**: real orthonormal basis, analysis (least squares
-  or quadrature) and synthesis on spherical meshes, power spectra,
-  smoothing; **Laplace–Beltrami eigenmodes**, heat diffusion and heat
+  or quadrature) and synthesis on spherical meshes, rotations of
+  coefficients, power spectra, smoothing; **Laplace–Beltrami eigenmodes**, heat diffusion and heat
   kernel signatures on any surface.
 - **Spherical registration tools**: regularisers of tangent velocity
   fields (absolute, membrane, bending, linear elasticity with covariant
@@ -104,8 +110,9 @@ a topology shared by several meshes is never moved under their feet.
 - **Cortical measures**: thickness, midthickness surface and volume, between
   white and pial surfaces or along a flow between them.
 - **Icospheres**.
-- **I/O** (`fiery.surf.io`): FreeSurfer surfaces and curv files (no extra
-  dependency), GIfTI surfaces and overlays, MGH/MGZ overlays (nibabel).
+- **I/O** (`fiery.surf.io`): FreeSurfer surfaces, curv files, annotations
+  and labels (no extra dependency), GIfTI surfaces and overlays, MGH/MGZ
+  overlays (nibabel).
 
 The distortion of any map between embeddings is one call, e.g. after an
 inflation:

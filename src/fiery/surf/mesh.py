@@ -43,8 +43,13 @@ class Mesh:
     ----------
     coords : (..., V, 3) tensor
         Vertex coordinates. Leading batch dimensions hold meshes that
-        share their faces; not every method accepts them (those that do
-        say so).
+        share their faces: the methods that compute local quantities
+        (geometry, operators, curvatures, measures, differential
+        geometry of maps, spherical harmonics, sampling of volumes)
+        accept them; the iterative algorithms (inflation, spherical
+        maps, geodesics, flattening, diffusion, eigenmodes, decimation,
+        location of points, distances) work on a single mesh (see
+        [`fiery.surf.functional`][fiery.surf.functional]).
     topology : Topology or (F, 3) integer tensor
         Connectivity of the mesh, or its faces (oriented
         counterclockwise seen from outside, as FreeSurfer's). A topology
@@ -735,6 +740,29 @@ class Mesh:
             values, self.coords, self.topology, time, steps, **kwargs
         )
 
+    def smooth_fwhm(
+        self, values: torch.Tensor, fwhm: float, steps: int = 16, **kwargs
+    ) -> torch.Tensor:
+        """
+        Smooth a field along the surface with a kernel of given full
+        width at half maximum (see
+        [`smooth_fwhm`][fiery.surf.functional.spectral.smooth_fwhm]).
+
+        Parameters
+        ----------
+        values : (V,) or (V, C) tensor
+        fwhm : float
+            In the units of the coordinates.
+        steps : int
+
+        Returns
+        -------
+        values : (V,) or (V, C) tensor
+        """
+        return F.spectral.smooth_fwhm(
+            values, self.coords, self.topology, fwhm, steps, **kwargs
+        )
+
     def laplacian_eigenmodes(
         self, nb_modes: int, lumped: bool = False, method: str = "auto"
     ) -> F.spectral.Eigenmodes:
@@ -922,6 +950,49 @@ class Mesh:
         """
         return F.distance_volume(
             self.coords, self.topology, shape, affine, band, far, signed
+        )
+
+    def distance_to(self, points: torch.Tensor) -> torch.Tensor:
+        """
+        Distance from points to the closest point of the surface (see
+        [`point_to_surface`][fiery.surf.functional.comparison.point_to_surface]).
+
+        Parameters
+        ----------
+        points : (N, 3) tensor
+
+        Returns
+        -------
+        distance : (N,) tensor
+        """
+        return F.point_to_surface(points, self.coords, self.topology)
+
+    def compare(
+        self, other: Mesh, percentile: float = 95.0, weighted: bool = True
+    ) -> F.SurfaceComparison:
+        """
+        Distances between this surface and another, and their summaries:
+        Hausdorff distance and its percentile, average symmetric surface
+        distance, Chamfer distance (see
+        [`compare_surfaces`][fiery.surf.functional.comparison.compare_surfaces]).
+
+        Parameters
+        ----------
+        other : Mesh
+        percentile : float
+        weighted : bool
+
+        Returns
+        -------
+        comparison : SurfaceComparison
+        """
+        return F.compare_surfaces(
+            self.coords,
+            self.topology,
+            other.coords,
+            other.topology,
+            percentile,
+            weighted,
         )
 
     # ------------------------------------------------------------------

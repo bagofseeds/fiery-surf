@@ -295,6 +295,7 @@ def spherize(
     max_iter: int = 10000,
     solver: str = "auto",
     check: bool = True,
+    mobius: bool = False,
 ) -> torch.Tensor:
     """
     Map a closed surface of genus 0 onto a sphere, by conformalized
@@ -337,6 +338,12 @@ def spherize(
         (`'direct'`: much faster, always on the CPU, needs SciPy and, on
         Linux, torch 2.0) or by conjugate gradient (`'cg'`). `'auto'`:
         direct if possible.
+    mobius : bool
+        Möbius-centre the map (see
+        [`mobius_centre`][fiery.surf.functional.sphere.mobius_centre]),
+        with the vertex areas of the input as masses: still conformal,
+        with far less area distortion when the flow has crowded parts
+        of the surface.
     check : bool
         Check first that the mesh is a topological sphere (see
         [`Topology.check_sphere`][fiery.surf.topology.Topology.check_sphere]).
@@ -375,7 +382,12 @@ def spherize(
     flow.close()
 
     x = x - centroid(x, topology)
-    return x.mul_(radius / x.norm(dim=-1, keepdim=True))
+    x = x.mul_(radius / x.norm(dim=-1, keepdim=True))
+    if mobius:
+        from .sphere import mobius_centre
+
+        x = mobius_centre(x, vertex_areas(coords, topology))
+    return x
 
 
 def _rms_change(
@@ -398,21 +410,22 @@ def edge_lengths(coords: torch.Tensor, topology: TopologyLike) -> torch.Tensor:
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
 
     Returns
     -------
-    lengths : (V, K) tensor
+    lengths : (..., V, K) tensor
         `|x[i] - x[neighbors[i, k]]|` (0 in padding entries).
     """
-    topology = as_topology(topology, len(coords))
-    table = pad_with_self(topology.neighbors.to(coords.device), len(coords))
-    out = coords.new_empty(table.shape)
+    nv = coords.shape[-2]
+    topology = as_topology(topology, nv)
+    table = pad_with_self(topology.neighbors.to(coords.device), nv)
+    out = coords.new_empty(coords.shape[:-2] + tuple(table.shape))
     for k in range(table.shape[1]):
         offset = gather_rows(coords, table[:, k]).sub_(coords)
-        out[:, k] = offset.norm(dim=-1)
+        out[..., k] = offset.norm(dim=-1)
     return out
 
 
@@ -426,23 +439,24 @@ def flatness(coords: torch.Tensor, topology: TopologyLike) -> torch.Tensor:
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
 
     Returns
     -------
-    flatness : () tensor
+    flatness : (...) tensor
     """
-    topology = as_topology(topology, len(coords))
+    nv = coords.shape[-2]
+    topology = as_topology(topology, nv)
     normals = vertex_normals(coords, topology)
     # padding entries are the vertex itself: a zero offset
-    table = pad_with_self(topology.neighbors.to(coords.device), len(coords))
-    heights = lengths = coords.new_zeros([])
+    table = pad_with_self(topology.neighbors.to(coords.device), nv)
+    heights = lengths = coords.new_zeros(coords.shape[:-2])
     for k in range(table.shape[1]):
         offset = gather_rows(coords, table[:, k]).sub_(coords)
-        heights = heights + dot(offset, normals).abs().sum()
-        lengths = lengths + offset.norm(dim=-1).sum()
+        heights = heights + dot(offset, normals).abs().sum(-1)
+        lengths = lengths + offset.norm(dim=-1).sum(-1)
     return heights / lengths
 
 
@@ -455,7 +469,7 @@ def spring_energy(
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
     grad : bool
@@ -463,18 +477,18 @@ def spring_energy(
 
     Returns
     -------
-    energy : () tensor
-    gradient : (V, 3) tensor, if `grad`
+    energy : (...) tensor
+    gradient : (..., V, 3) tensor, if `grad`
         `Σ_j (x_i - x_j) / n`.
     """
-    topology = as_topology(topology, len(coords))
+    topology = as_topology(topology, coords.shape[-2])
     nb_edges = float(topology.degree.sum()) / 2
     degree = topology.degree.to(coords)
     # (deg_i x_i - Σ_j x_j) / n
     gradient = topology.neighbor_sum(coords).neg_().addcmul_(degree, coords)
     gradient.div_(nb_edges)
     # Σ_i Σ_j (x_i - x_j)·x_i counts each edge twice: Σ_edges |x_i - x_j|²
-    energy = dot(gradient.reshape(-1), coords.reshape(-1)) / 2
+    energy = (gradient * coords).sum((-1, -2)) / 2
     return (energy, gradient) if grad else energy
 
 
@@ -491,8 +505,8 @@ def metric_distortion_energy(
 
     Parameters
     ----------
-    coords : (V, 3) tensor
-    lengths : (V, K) tensor
+    coords : (..., V, 3) tensor
+    lengths : (..., V, K) tensor
         Target lengths `d⁰` (see [`edge_lengths`][]; 0 in padding
         entries).
     topology : Topology or (F, 3) integer tensor
@@ -502,16 +516,16 @@ def metric_distortion_energy(
 
     Returns
     -------
-    energy : () tensor
-    gradient : (V, 3) tensor, if `grad`
+    energy : (...) tensor
+    gradient : (..., V, 3) tensor, if `grad`
         `Σ_j (d_ij - d⁰_ij) (x_i - x_j) / (d_ij n)`.
     """
-    topology = as_topology(topology, len(coords))
+    topology = as_topology(topology, coords.shape[-2])
     nb_edges = float(topology.degree.sum()) / 2
     current = edge_lengths(coords, topology)
     error = current - lengths  # 0 in padding entries
     # each edge is in the table twice
-    energy = dot(error.reshape(-1), error.reshape(-1)) / (4 * nb_edges)
+    energy = (error * error).sum((-1, -2)) / (4 * nb_edges)
     if not grad:
         return energy
 

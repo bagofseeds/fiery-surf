@@ -46,6 +46,8 @@ from .operators import VertexOperator, mass, nested_dissection, stiffness
 __all__ = [
     "Eigenmodes",
     "diffuse",
+    "fwhm_to_time",
+    "smooth_fwhm",
     "heat_kernel_signature",
     "laplacian_eigenmodes",
     "spectral_analysis",
@@ -401,3 +403,62 @@ def diffuse(
                 max_iter=max_iter,
             )
     return f[:, 0] if squeeze else f
+
+
+def fwhm_to_time(fwhm: float) -> float:
+    """
+    Diffusion time whose heat kernel (a Gaussian of variance `2 t` on a
+    plane) has a given full width at half maximum: `t = FWHM² /
+    (16 ln 2)`.
+
+    Parameters
+    ----------
+    fwhm : float
+        In the units of the coordinates (e.g. mm).
+
+    Returns
+    -------
+    time : float
+    """
+    return fwhm**2 / (16 * math.log(2))
+
+
+def smooth_fwhm(
+    values: torch.Tensor,
+    coords: torch.Tensor,
+    topology: TopologyLike,
+    fwhm: float,
+    steps: int = 16,
+    **kwargs,
+) -> torch.Tensor:
+    """
+    Smooth a field on the surface with a Gaussian-like kernel of given
+    full width at half maximum, along the surface (as
+    `mri_surf2surf --fwhm`, but by heat diffusion: see [`diffuse`][]).
+
+    The kernel is that of the heat equation, run for
+    [`fwhm_to_time`][]`(fwhm)` in `steps` implicit steps. One step gives
+    a narrower kernel with heavier tails; with 16 steps, the measured
+    width of the kernel is within a few percent of `fwhm` (for widths of
+    a few edge lengths or more).
+
+    Parameters
+    ----------
+    values : (V,) or (V, C) tensor
+    coords : (V, 3) tensor
+    topology : Topology or (F, 3) integer tensor
+        The mesh, or its faces.
+    fwhm : float
+        Full width at half maximum, in the units of the coordinates.
+    steps : int
+        Number of implicit steps of the diffusion.
+    **kwargs
+        Options of [`diffuse`][] (`solver`, `tol`, `max_iter`).
+
+    Returns
+    -------
+    values : (V,) or (V, C) tensor
+    """
+    return diffuse(
+        values, coords, topology, fwhm_to_time(fwhm), steps, **kwargs
+    )

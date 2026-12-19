@@ -19,10 +19,13 @@ from .._linalg import dot
 
 __all__ = [
     "angle",
+    "axis_angle_rotation",
     "cartesian",
     "exp_map",
     "great_circle_distance",
     "log_map",
+    "mobius_centre",
+    "mobius_translation",
     "project_on_sphere",
     "rotation_between",
     "slerp",
@@ -329,3 +332,117 @@ def spherical_triangle_areas(
 
 #: Area of the unit sphere.
 SPHERE_AREA = 4 * math.pi
+
+
+def mobius_translation(
+    points: torch.Tensor, centre: torch.Tensor
+) -> torch.Tensor:
+    """
+    The Möbius transformation of the unit ball that moves `centre` to
+    the origin (a hyperbolic translation), applied to points of a sphere
+    centred on 0: `φ(x) = ((1 - |c|²)(x - c) - |x - c|² c) / |x - c|²` on
+    the unit sphere. It is conformal, keeps the axis of `c`, and spreads
+    out the points near `c / |c|` (it contracts the opposite side).
+
+    Parameters
+    ----------
+    points : (..., 3) tensor
+        On a sphere centred on 0 (any radius: kept).
+    centre : (3,) tensor
+        In the unit ball (`|c| < 1`).
+
+    Returns
+    -------
+    points : (..., 3) tensor
+    """
+    radius = points.norm(dim=-1, keepdim=True)
+    unit = points / radius
+    centre = centre.to(points)
+    offset = unit - centre
+    squared = dot(offset, offset)[..., None]
+    moved = ((1 - dot(centre, centre)) * offset - squared * centre) / squared
+    return moved * radius
+
+
+def mobius_centre(
+    points: torch.Tensor,
+    weights: torch.Tensor | None = None,
+    max_iter: int = 200,
+    tol: float = 1e-10,
+) -> torch.Tensor:
+    """
+    Möbius centring of a spherical map: the conformal transformation of
+    the sphere that moves the (weighted) centre of mass of its points to
+    the origin.
+
+    Conformal maps of a surface onto the sphere are defined up to
+    Möbius transformations, which keep angles but can crowd most of the
+    surface into a small region of the sphere. With the vertex areas of
+    the original surface as weights, the centred map spreads that
+    surface over the sphere as evenly as a conformal map can (Kazhdan
+    et al., 2012; Baden et al., 2018). It is unique up to a rotation.
+
+    Each iteration applies the [`mobius_translation`][] that sends the
+    current centre of mass to the origin.
+
+    Parameters
+    ----------
+    points : (V, 3) tensor
+        On a sphere centred on 0.
+    weights : (V,) tensor, optional
+        Mass of each point (default: equal masses), e.g. the vertex
+        areas of the surface that the sphere maps.
+    max_iter : int
+    tol : float
+        Stop when the centre of mass is closer than this to the origin
+        (on the unit sphere).
+
+    Returns
+    -------
+    points : (V, 3) tensor
+        On the same sphere.
+
+    References
+    ----------
+    1. Kazhdan M, Solomon J, Ben-Chen M. "Can Mean-Curvature Flow be
+       Modified to be Non-singular?" *Computer Graphics Forum* 31
+       (2012), 1745–1754.
+    2. Baden A, Crane K, Kazhdan M. "Möbius Registration." *Computer
+       Graphics Forum* 37 (2018), 211–220.
+    """
+    if weights is None:
+        weights = torch.ones_like(points[:, 0])
+    weights = weights.to(points)
+    weights = weights / weights.sum()
+    radius = points.norm(dim=-1, keepdim=True)
+    out = points / radius
+    for _ in range(max_iter):
+        centre = (weights[:, None] * out).sum(0)
+        if float(centre.norm()) < tol:
+            break
+        out = mobius_translation(out, centre)
+    return out * radius
+
+
+def axis_angle_rotation(
+    axis: torch.Tensor, angle: float | torch.Tensor
+) -> torch.Tensor:
+    """
+    Rotation by an angle about an axis (right-handed; Rodrigues'
+    formula).
+
+    Parameters
+    ----------
+    axis : (..., 3) tensor
+        Normalised here.
+    angle : float or (...) tensor
+        In radians.
+
+    Returns
+    -------
+    rotation : (..., 3, 3) tensor
+    """
+    axis = torch.as_tensor(axis)
+    axis = axis / axis.norm(dim=-1, keepdim=True)
+    angle = torch.as_tensor(angle, dtype=axis.dtype, device=axis.device)
+    return _axis_angle(axis, angle)

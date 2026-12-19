@@ -809,9 +809,10 @@ class Topology(_TableModule):
         Parameters
         ----------
         x : (..., V, C) tensor
-        weights : (V, K) tensor, optional
+        weights : (..., V, K) tensor, optional
             Weight of each neighbour, aligned with `neighbors` (padding
-            entries are ignored). Default: 1.
+            entries are ignored); leading dimensions broadcast with those
+            of `x`. Default: 1.
 
         Returns
         -------
@@ -831,6 +832,7 @@ class Topology(_TableModule):
             x.device.type == "cpu"
             and x.dtype in _SPARSE_DTYPES
             and (weights is None or not weights.requires_grad)
+            and (weights is None or weights.dim() == 2)
             and self._csr_available(x.dtype)
         )
 
@@ -843,13 +845,13 @@ class Topology(_TableModule):
         out = gather_rows(padded, self.neighbors[:, 0])
         if weights is not None:
             weights = weights.to(x)
-            out = out * weights[:, :1]
+            out = out * weights[..., :1]
         for k in range(1, self.neighbors.shape[1]):
             rows = gather_rows(padded, self.neighbors[:, k])
             if weights is None:
                 out = out.add_(rows)
             else:
-                out = out.addcmul_(rows, weights[:, k : k + 1])
+                out = out.addcmul_(rows, weights[..., k : k + 1])
         return out
 
     def csr_sum(self, matrix: torch.Tensor, x: torch.Tensor) -> torch.Tensor:

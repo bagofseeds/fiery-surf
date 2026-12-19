@@ -76,3 +76,15 @@
 ::: fiery.surf.functional.decimation
     options:
       heading_level: 2
+
+::: fiery.surf.functional.comparison
+    options:
+      heading_level: 2
+
+::: fiery.surf.functional.nearest
+    options:
+      heading_level: 2
+
+::: fiery.surf.functional.clusters
+    options:
+      heading_level: 2

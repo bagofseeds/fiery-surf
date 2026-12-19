@@ -519,14 +519,14 @@ def vertex_volumes(
 
     Parameters
     ----------
-    white, pial : (V, 3) tensor
+    white, pial : (..., V, 3) tensor
         White and pial surfaces (same faces).
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
 
     Returns
     -------
-    volume : (V,) tensor
+    volume : (..., V) tensor
         Over all vertices, they sum to the volume between the surfaces.
 
     References
@@ -543,8 +543,8 @@ def vertex_volumes(
     volume.add_(_tetrahedron_volume(b, c, pa, pb))
     volume.add_(_tetrahedron_volume(c, pa, pb, pc))
     del a, b, c, pa, pb, pc
-    third = volume.div_(3)[:, None].expand(-1, 3)
-    return _scatter_corners(third, faces, len(white))
+    third = volume.div_(3)[..., None].expand(*volume.shape, 3)
+    return _scatter_corners(third, faces, white.shape[-2])
 
 
 def _tetrahedron_volume(

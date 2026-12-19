@@ -95,13 +95,13 @@ def quadric_fit(
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
     rings : int
         Neighbourhood: vertices up to `rings` edges away (FreeSurfer's
         `nbrs`; 2 for `?h.curv`).
-    normals : (V, 3) tensor, optional
+    normals : (..., V, 3) tensor, optional
         Unit outward normals (default: area-weighted vertex normals).
 
     Returns
@@ -111,12 +111,12 @@ def quadric_fit(
     basis : (V, 2, 3) tensor
         Tangent vectors `(e1, e2)`.
     """
-    topology = as_topology(topology, len(coords))
+    topology = as_topology(topology, coords.shape[-2])
     if normals is None:
         normals = vertex_normals(coords, topology)
     table, _ = topology.neighborhood(rings, pad_self=True)
     basis = _tangent_basis(normals)
-    frame = torch.cat([basis, normals[:, None]], 1)  # (V, 3, 3)
+    frame = torch.cat([basis, normals[..., None, :]], -2)  # (..., V, 3, 3)
 
     gram, rhs = _quadric_normal_equations(
         coords, table.to(coords.device), frame
@@ -154,15 +154,14 @@ def _quadric_normal_equations(
     Padding entries are the vertex itself: a zero offset, which adds
     nothing.
     """
-    nv = len(coords)
-    gram = coords.new_zeros(nv, 3, 3)
-    rhs = coords.new_zeros(nv, 3)
+    gram = coords.new_zeros(coords.shape[:-1] + (3, 3))
+    rhs = coords.new_zeros(coords.shape[:-1] + (3,))
     for k in range(table.shape[1]):
         offset = gather_rows(coords, table[:, k]).sub_(coords)
-        u, v, z = torch.matmul(frame, offset[:, :, None])[:, :, 0].unbind(-1)
+        u, v, z = (frame @ offset[..., None])[..., 0].unbind(-1)
         design = torch.stack([u * u, u * v, v * v], -1)
-        gram.baddbmm_(design[:, :, None], design[:, None, :])
-        rhs.addcmul_(design, z[:, None])
+        gram.add_(design[..., :, None] * design[..., None, :])
+        rhs.addcmul_(design, z[..., None])
     return gram, rhs
 
 
@@ -215,10 +214,10 @@ def mean_curvature(
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
-    normals : (V, 3) tensor, optional
+    normals : (..., V, 3) tensor, optional
         Unit outward normals, which give the sign (default:
         area-weighted vertex normals).
 
@@ -243,7 +242,7 @@ def gaussian_curvature(
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
 
@@ -252,7 +251,7 @@ def gaussian_curvature(
     gaussian : (V,) tensor
     """
     angles = _scatter_corners(
-        corner_angles(coords, topology), topology, len(coords)
+        corner_angles(coords, topology), topology, coords.shape[-2]
     )
     deficit = angles.neg_().add_(2 * math.pi)
     return deficit.div_(vertex_areas(coords, topology, "mixed"))
@@ -276,27 +275,27 @@ def principal_curvatures(
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
     method : {'quadric', 'cotangent'}
         Estimator (see the [module][fiery.surf.functional.curvature]).
     rings : int
         Neighbourhood of the quadric fit (see [`quadric_fit`][]).
-    normals : (V, 3) tensor, optional
+    normals : (..., V, 3) tensor, optional
         Unit outward normals (default: area-weighted vertex normals).
     return_directions : bool
         Also return the principal directions (`'quadric'` only).
 
     Returns
     -------
-    curvatures : (V, 2) tensor
+    curvatures : (..., V, 2) tensor
         `(k1, k2)`, positive where the surface is convex.
-    directions : (V, 2, 3) tensor
+    directions : (..., V, 2, 3) tensor
         Unit principal directions of `k1` and `k2`, if
         `return_directions`.
     """
-    topology = as_topology(topology, len(coords))
+    topology = as_topology(topology, coords.shape[-2])
     if normals is None:
         normals = vertex_normals(coords, topology)
     if method == "quadric":
@@ -329,7 +328,7 @@ def _quadric_principal_curvatures(
         return curvatures
 
     vec = _sym2_eigenvector(p, q, r, k1)
-    d1 = torch.matmul(vec[:, None, :], basis)[:, 0]
+    d1 = (vec[..., None, :] @ basis)[..., 0, :]
     d2 = torch.cross(normals, d1, dim=-1)
     return curvatures, torch.stack([d1, d2], -2)
 
@@ -420,7 +419,7 @@ def curvature(
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
     mode : {'mean', 'gaussian', 'k1', 'k2'}
@@ -435,9 +434,9 @@ def curvature(
 
     Returns
     -------
-    curvature : (V,) tensor
+    curvature : (..., V) tensor
     """
-    topology = as_topology(topology, len(coords))
+    topology = as_topology(topology, coords.shape[-2])
     angle_deficit = method == "cotangent" and mode == "gaussian"
 
     if angle_deficit:
@@ -450,5 +449,5 @@ def curvature(
 
     if smooth:
         inplace = not out.requires_grad
-        out = topology.smooth(out[:, None], smooth, inplace)[:, 0]
+        out = topology.smooth(out[..., None], smooth, inplace)[..., 0]
     return out
