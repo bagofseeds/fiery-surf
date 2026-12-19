@@ -144,3 +144,33 @@ def test_rotations_and_triangles() -> None:
     areas = S.spherical_triangle_areas(*x[faces].unbind(-2))
     assert float(areas.sum()) == pytest.approx(4 * math.pi)
     assert bool((areas > 0).all())
+
+
+def test_mobius_translation_and_centring() -> None:
+    from fiery.surf.functional import differential as D
+    from fiery.surf.functional import spherize, vertex_areas
+
+    x, faces = icosphere(4, F64)
+    centre = torch.tensor([0.5, -0.3, 0.2], dtype=F64)
+    skewed = S.mobius_translation(3 * x, centre)
+    # on the sphere, conformal, and moving the centre to the origin
+    assert torch.allclose(
+        skewed.norm(dim=-1), torch.full((len(x),), 3.0, dtype=F64)
+    )
+    assert float(D.distortion(x, skewed, faces).conformal.mean()) < 1.1
+    # centring with the original areas undoes the crowding
+    weights = vertex_areas(x, faces)
+    centred = S.mobius_centre(skewed, weights)
+    assert torch.allclose(
+        centred.norm(dim=-1), torch.full((len(x),), 3.0, dtype=F64)
+    )
+    mass = (weights[:, None] * centred).sum(0) / weights.sum()
+    assert float(mass.norm()) < 1e-8
+    before = (vertex_areas(skewed, faces) / weights).log().std()
+    after = (vertex_areas(centred, faces) / (9 * weights)).log().std()
+    assert float(before) > 1.0 and float(after) < 1e-6
+    # spherize(..., mobius=True): centred for the input's areas
+    pear = x * (1 + 0.8 * (x[:, 2:] + 1) ** 2)
+    sphere = spherize(pear, faces, radius=1.0, mobius=True, solver="cg")
+    w = vertex_areas(pear, faces)
+    assert float(((w[:, None] * sphere).sum(0) / w.sum()).norm()) < 1e-8

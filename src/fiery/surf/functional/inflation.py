@@ -295,6 +295,7 @@ def spherize(
     max_iter: int = 10000,
     solver: str = "auto",
     check: bool = True,
+    mobius: bool = False,
 ) -> torch.Tensor:
     """
     Map a closed surface of genus 0 onto a sphere, by conformalized
@@ -337,6 +338,12 @@ def spherize(
         (`'direct'`: much faster, always on the CPU, needs SciPy and, on
         Linux, torch 2.0) or by conjugate gradient (`'cg'`). `'auto'`:
         direct if possible.
+    mobius : bool
+        Möbius-centre the map (see
+        [`mobius_centre`][fiery.surf.functional.sphere.mobius_centre]),
+        with the vertex areas of the input as masses: still conformal,
+        with far less area distortion when the flow has crowded parts
+        of the surface.
     check : bool
         Check first that the mesh is a topological sphere (see
         [`Topology.check_sphere`][fiery.surf.topology.Topology.check_sphere]).
@@ -375,7 +382,12 @@ def spherize(
     flow.close()
 
     x = x - centroid(x, topology)
-    return x.mul_(radius / x.norm(dim=-1, keepdim=True))
+    x = x.mul_(radius / x.norm(dim=-1, keepdim=True))
+    if mobius:
+        from .sphere import mobius_centre
+
+        x = mobius_centre(x, vertex_areas(coords, topology))
+    return x
 
 
 def _rms_change(
