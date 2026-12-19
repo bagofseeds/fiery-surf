@@ -639,10 +639,12 @@ def inflate_freesurfer(
     target_flatness : float
         Stop when the [`flatness`][] of the surface reaches this value.
     reference : (V, 3) tensor, optional
-        Surface whose edge lengths (scaled to the area of the input) the
-        metric distortion keeps (default: the input's): e.g. the
-        original surface, when refining an inflation from another
-        method.
+        Coordinates of the surface whose edge lengths (scaled to the
+        area of the input) the metric distortion keeps. Default: the
+        input itself, which is the original surface when it is inflated
+        directly. Pass the original surface when the input is not it,
+        e.g. to refine an inflation from another method:
+        `inflate_freesurfer(inflated, faces, reference=white)`.
 
     Returns
     -------
@@ -653,6 +655,12 @@ def inflate_freesurfer(
     if reference is None:
         target = edge_lengths(coords, topology)
     else:
+        if not torch.is_tensor(reference) or reference.shape != coords.shape:
+            raise TypeError(
+                "reference must be the (V, 3) coordinates of the surface "
+                "whose lengths are kept (e.g. the original surface), "
+                f"got {type(reference).__name__}"
+            )
         # lengths of the reference, scaled to the area of the input
         _, reference_area = _centroid_and_area(reference, topology)
         scale = (area / reference_area).sqrt()

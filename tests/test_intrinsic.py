@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 import torch
 
 from fiery.surf import Topology
@@ -117,3 +118,5 @@ def test_freesurfer_inflation_reference() -> None:
     same = inflate_freesurfer(coords, faces, steps=5, reference=2 * coords)
     # lengths are scaled to the input's area: a scaled reference is the same
     assert torch.allclose(same.vertices, default)
+    with pytest.raises(TypeError, match="coordinates"):
+        inflate_freesurfer(coords, faces, steps=1, reference=True)
