@@ -13,6 +13,8 @@ from fiery.surf._linalg import has_splu
 from fiery.surf.functional import differential as D
 from fiery.surf.functional import icosphere, stiffness
 
+from .helpers import meshgrid_ij
+
 F64 = torch.float64
 
 
@@ -79,12 +81,9 @@ def test_distortion_of_similarities() -> None:
 
 
 def test_chart_metric_is_first_fundamental_form() -> None:
-    """The graph z = a u² of a plane chart: g = [[1 + 4a²u², 0], [0, 1]]
-    up to the linear interpolation (exact for linear maps)."""
+    """A tilted plane over a chart: g = I + s sᵀ, with s its slopes."""
     n = 20
-    u, v = torch.meshgrid(
-        torch.linspace(0, 1, n, dtype=F64), torch.linspace(0, 1, n, dtype=F64)
-    )
+    u, v = meshgrid_ij(*[torch.linspace(0, 1, n, dtype=F64)] * 2)
     uv = torch.stack([u.reshape(-1), v.reshape(-1)], -1)
     faces = []
     for i in range(n - 1):
