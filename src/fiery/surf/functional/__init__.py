@@ -159,6 +159,7 @@ from .operators import (
     stiffness,
 )
 from .parametrization import flatten_disc
+from .spectral import fwhm_to_time, smooth_fwhm
 
 __all__ = [
     "Decimation",
@@ -194,6 +195,7 @@ __all__ = [
     "flatten_disc",
     "flow_drift",
     "flows",
+    "fwhm_to_time",
     "gaussian_curvature",
     "geodesic_distance",
     "gradient",
@@ -226,6 +228,7 @@ __all__ = [
     "self_intersections",
     "signed_distance",
     "singular_values",
+    "smooth_fwhm",
     "spectral",
     "sphere",
     "spherize",

@@ -740,6 +740,29 @@ class Mesh:
             values, self.coords, self.topology, time, steps, **kwargs
         )
 
+    def smooth_fwhm(
+        self, values: torch.Tensor, fwhm: float, steps: int = 16, **kwargs
+    ) -> torch.Tensor:
+        """
+        Smooth a field along the surface with a kernel of given full
+        width at half maximum (see
+        [`smooth_fwhm`][fiery.surf.functional.spectral.smooth_fwhm]).
+
+        Parameters
+        ----------
+        values : (V,) or (V, C) tensor
+        fwhm : float
+            In the units of the coordinates.
+        steps : int
+
+        Returns
+        -------
+        values : (V,) or (V, C) tensor
+        """
+        return F.spectral.smooth_fwhm(
+            values, self.coords, self.topology, fwhm, steps, **kwargs
+        )
+
     def laplacian_eigenmodes(
         self, nb_modes: int, lumped: bool = False, method: str = "auto"
     ) -> F.spectral.Eigenmodes:

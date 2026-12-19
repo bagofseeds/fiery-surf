@@ -288,7 +288,9 @@ def sh_smooth(
     if (time is None) == (fwhm is None):
         raise ValueError("Give one of time and fwhm")
     if time is None:
-        time = fwhm**2 / (16 * math.log(2))
+        from .spectral import fwhm_to_time
+
+        time = fwhm_to_time(fwhm)
     degree = _degree_of(coefficients)
     factor = torch.exp(-time * sh_eigenvalues(degree, coefficients.dtype))
     factor = factor.to(coefficients.device)

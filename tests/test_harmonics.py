@@ -156,3 +156,31 @@ def test_diffusion() -> None:
         field, x, faces, 0.1, steps=50, solver="cg", tol=1e-12
     )
     assert torch.allclose(decayed, field * math.exp(-0.2), atol=0.01)
+
+
+def test_smooth_fwhm_has_the_requested_width() -> None:
+    """A spike smoothed on a large sphere: the Gaussian fitted to the
+    result has the requested FWHM (within a few percent)."""
+    x, faces = icosphere(5, F64)
+    coords = 100 * x  # edges of about 4 mm
+    source = int(torch.argmax(x[:, 2]))
+    distance = 100 * torch.acos(x[:, 2].clamp(-1, 1))
+    spike = torch.zeros(len(x), dtype=F64)
+    spike[source] = 1
+    fwhm = 25.0
+    smooth = Sp.smooth_fwhm(spike, coords, faces, fwhm, solver="cg", tol=1e-12)
+    peak = smooth.max()
+    keep = (smooth > 0.05 * peak) & (distance > 0)
+    # log(v / peak) = a - r² / (2 σ²)
+    r2, y = distance[keep] ** 2, torch.log(smooth[keep] / peak)
+    design = torch.stack([torch.ones_like(r2), -r2 / 2], -1)
+    gram = design.T @ design
+    a, inverse_variance = torch.inverse(gram) @ (design.T @ y)
+    measured = 2 * math.sqrt(2 * math.log(2)) / float(inverse_variance) ** 0.5
+    assert measured == pytest.approx(fwhm, rel=0.05)
+    # mass is kept
+    from fiery.surf.functional import vertex_areas
+
+    area = vertex_areas(coords, faces)
+    assert float((area * smooth).sum()) == pytest.approx(float(area[source]))
+    assert Sp.fwhm_to_time(fwhm) == pytest.approx(fwhm**2 / (16 * math.log(2)))
