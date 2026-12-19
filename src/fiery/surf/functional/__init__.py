@@ -25,6 +25,9 @@ which are then shared between calls instead of being computed by each.
   Jacobians and metric tensors of maps between meshes (inflation,
   spherical maps, flattening, charts), distortion, gradient,
   divergence, geodesic distances;
+- [`barycentric`][fiery.surf.functional.barycentric]: location of points
+  on a mesh (closest point, or radial for spheres), interpolation,
+  resampling between meshes, random points on a surface;
 - [`sphere`][fiery.surf.functional.sphere]: spherical coordinates,
   great-circle distances, exponential and logarithmic maps, rotations,
   spherical triangles;
@@ -39,6 +42,15 @@ of vertices.
 from __future__ import annotations
 
 from . import sphere
+from .barycentric import (
+    Location,
+    barycentric_coordinates,
+    closest_points_on_triangles,
+    interpolate,
+    locate,
+    resample,
+    sample_points,
+)
 from .curvature import (
     curvature,
     curvature_mode,
@@ -102,15 +114,17 @@ from .operators import (
 )
 
 __all__ = [
-    "sphere",
     "Distortion",
     "FLOW_OUTPUTS",
     "FlowMeasures",
     "Inflated",
+    "Location",
     "MIDTHICKNESS_METHODS",
     "THICKNESS_METHODS",
     "VertexOperator",
+    "barycentric_coordinates",
     "centroid",
+    "closest_points_on_triangles",
     "corner_angles",
     "cotangents",
     "curvature",
@@ -132,8 +146,10 @@ __all__ = [
     "inflate",
     "inflate_cmcf",
     "inflate_freesurfer",
+    "interpolate",
     "iter_icospheres",
     "jacobians",
+    "locate",
     "mass",
     "mean_curvature",
     "metric_distortion_energy",
@@ -144,7 +160,10 @@ __all__ = [
     "normalize_area",
     "principal_curvatures",
     "quadric_fit",
+    "resample",
+    "sample_points",
     "singular_values",
+    "sphere",
     "spherize",
     "spring_energy",
     "stiffness",

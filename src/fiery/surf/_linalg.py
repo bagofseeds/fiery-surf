@@ -31,7 +31,7 @@ def dot(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> torch.Tensor:
     Parameters
     ----------
     a, b : tensor
-        Same shape.
+        Broadcastable shapes.
     dim : int
         Dimension to reduce.
 
@@ -40,6 +40,8 @@ def dot(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> torch.Tensor:
     dot : tensor
         `a` and `b` without `dim`.
     """
+    if a.shape != b.shape:  # older einsum does not broadcast `...`
+        a, b = torch.broadcast_tensors(a, b)
     if dim not in (-1, a.dim() - 1):
         a, b = movedim(a, dim, -1), movedim(b, dim, -1)
     return torch.einsum("...i,...i->...", a, b)
