@@ -113,7 +113,7 @@ def test_analysis_synthesis_power_and_smoothing() -> None:
     assert bool((H.sh_power(damped)[-1] < power[-1]).all())
 
 
-@pytest.mark.parametrize("method", ["dense", "scipy"])
+@pytest.mark.parametrize("method", ["dense", "scipy", "subspace"])
 def test_sphere_eigenmodes(method: str) -> None:
     if method == "scipy" and not HAS_SCIPY:
         pytest.skip("needs SciPy")

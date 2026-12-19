@@ -11,9 +11,14 @@ surface they are its "harmonics": Fourier analysis, smoothing and shape
 descriptors (the ShapeDNA of Reuter et al. is the list of eigenvalues,
 heat kernel signatures are made of the modes).
 
-Eigenmodes need SciPy (sparse shift-invert Lanczos, as LaPy does) on
-large meshes; small meshes (up to a few thousand vertices) are solved
-densely without it.
+Three solvers: SciPy's sparse shift-invert Lanczos (as LaPy), the
+fastest; a dense eigendecomposition, for small meshes (its memory grows
+as `V²` and its time as `V³`); and, without SciPy, a shift-invert
+subspace iteration in torch (`O(V K)` memory, on any device): each
+iteration solves `(S + σ M) Y = M X` for the `K + p` columns of the
+subspace by conjugate gradients, then extracts the modes from it
+(Rayleigh–Ritz). It converges as `((λk + σ) / (λ(k+p) + σ))ⁱ`, slower
+than Lanczos but without factorising anything.
 
 References
 ----------
@@ -28,6 +33,7 @@ References
 from __future__ import annotations
 
 import importlib.util
+import math
 from typing import NamedTuple
 
 import torch
@@ -70,6 +76,8 @@ def laplacian_eigenmodes(
     nb_modes: int,
     lumped: bool = False,
     method: str = "auto",
+    tol: float = 1e-8,
+    max_iter: int = 200,
 ) -> Eigenmodes:
     """
     The `nb_modes` eigenmodes of the Laplace–Beltrami operator of
@@ -84,26 +92,36 @@ def laplacian_eigenmodes(
     lumped : bool
         Use the lumped (diagonal) mass matrix instead of the consistent
         one (slightly less accurate eigenvalues).
-    method : {'auto', 'scipy', 'dense'}
-        SciPy's shift-invert Lanczos (`eigsh`), or a dense
-        eigendecomposition. `'auto'`: SciPy if installed, else dense
-        (up to `DENSE_LIMIT` vertices).
+    method : {'auto', 'scipy', 'dense', 'subspace'}
+        SciPy's shift-invert Lanczos (`eigsh`), a dense
+        eigendecomposition, or shift-invert subspace iteration in torch
+        (see the [module][fiery.surf.functional.spectral]). `'auto'`:
+        SciPy if installed, else dense up to `DENSE_LIMIT` vertices,
+        else subspace iteration.
+    tol : float
+        Relative change of the eigenvalues at which the subspace
+        iteration stops.
+    max_iter : int
+        Maximum number of subspace iterations.
 
     Returns
     -------
     modes : Eigenmodes
     """
-    if method not in ("auto", "scipy", "dense"):
-        raise ValueError(f"Unknown method {method!r} (auto, scipy or dense)")
+    methods = ("auto", "scipy", "dense", "subspace")
+    if method not in methods:
+        raise ValueError(f"Unknown method {method!r} ({', '.join(methods)})")
     topology = as_topology(topology, len(coords))
     has_scipy = importlib.util.find_spec("scipy") is not None
-    if method == "auto":
-        method = "scipy" if has_scipy else "dense"
     nv = len(coords)
-    if method == "dense" and nv > DENSE_LIMIT:
-        raise ValueError(
-            f"A dense eigendecomposition of {nv} vertices would be slow: "
-            "install SciPy, or pass method='dense' on a smaller mesh"
+    if method == "auto":
+        if has_scipy:
+            method = "scipy"
+        else:
+            method = "dense" if nv <= DENSE_LIMIT else "subspace"
+    if method == "subspace":
+        return _subspace_modes(
+            coords, topology, nb_modes, lumped, tol, max_iter
         )
     stiff = stiffness(coords, topology).to_sparse()
     mass_op = mass(coords, topology, lumped=lumped)
@@ -158,6 +176,78 @@ def _dense_modes(
     return Eigenmodes(
         values[:nb_modes].to(coords), vectors.to(coords), mass_out
     )
+
+
+def _subspace_modes(
+    coords: torch.Tensor,
+    topology: TopologyLike,
+    nb_modes: int,
+    lumped: bool,
+    tol: float,
+    max_iter: int,
+) -> Eigenmodes:
+    """Shift-invert subspace iteration (see the module)."""
+    stiff = stiffness(coords, topology)
+    mass_op = mass(coords, topology, lumped=lumped)
+    area = (
+        float(mass_op.diagonal.sum())
+        if lumped
+        else float(mass(coords, topology, lumped=True).diagonal.sum())
+    )
+    # a shift of about a tenth of the first eigenvalue of a sphere of the
+    # same area: makes S + σ M definite on closed surfaces
+    shift = 0.2 * 4 * math.pi / area
+    system = VertexOperator(
+        stiff.diagonal + shift * _diagonal_of(mass_op),
+        stiff.weights + shift * _weights_of(mass_op, stiff.weights),
+        topology,
+    )
+    inverse_diagonal = system.diagonal[:, None].reciprocal()
+    size = nb_modes + max(8, nb_modes // 2)
+    generator = torch.Generator(device="cpu").manual_seed(0)
+    x = torch.randn(len(coords), size, generator=generator, dtype=coords.dtype)
+    x = x.to(coords.device)
+    values = None
+    for _ in range(max_iter):
+        y = conjugate_gradient(
+            system,
+            mass_op(x),
+            init=None if values is None else x / (values + shift),
+            precond=lambda r: r * inverse_diagonal,
+            tol=min(1e-6, tol),
+            max_iter=10000,
+        )
+        # Rayleigh-Ritz: (Yᵀ S Y) z = λ (Yᵀ M Y) z
+        projected_s = y.T @ stiff(y)
+        projected_m = y.T @ mass_op(y)
+        projected_s = (projected_s + projected_s.T) / 2
+        projected_m = (projected_m + projected_m.T) / 2
+        chol = _cholesky(projected_m)
+        inverse = torch.inverse(chol)
+        new_values, vectors = eigh(inverse @ projected_s @ inverse.T)
+        x = y @ (inverse.T @ vectors)
+        converged = values is not None and bool(
+            (
+                (new_values[:nb_modes] - values[:nb_modes]).abs()
+                <= tol * new_values[:nb_modes].abs().clamp_min(shift)
+            ).all()
+        )
+        values = new_values
+        if converged:
+            break
+    return Eigenmodes(
+        values[:nb_modes], x[:, :nb_modes], _mass_values(mass_op, coords)
+    )
+
+
+def _diagonal_of(operator: VertexOperator) -> torch.Tensor:
+    return operator.diagonal
+
+
+def _weights_of(operator: VertexOperator, like: torch.Tensor) -> torch.Tensor:
+    if operator.weights is None:
+        return torch.zeros_like(like)
+    return operator.weights
 
 
 def _cholesky(a: torch.Tensor) -> torch.Tensor:
