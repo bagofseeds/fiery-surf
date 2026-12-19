@@ -22,6 +22,7 @@ __all__ = [
     "maximum",
     "minimum",
     "qr",
+    "solve",
     "movedim",
     "searchsorted",
 ]
@@ -53,6 +54,7 @@ HAS = {
     "linalg.inv": _linalg is not None and hasattr(_linalg, "inv"),
     "linalg.eigh": _linalg is not None and hasattr(_linalg, "eigh"),
     "linalg.qr": _linalg is not None and hasattr(_linalg, "qr"),
+    "linalg.solve": _linalg is not None and hasattr(_linalg, "solve"),
     "asinh": hasattr(torch, "asinh"),
     "scatter_reduce": hasattr(torch.Tensor, "scatter_reduce_"),
 }
@@ -171,3 +173,11 @@ def qr(a: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     if HAS["linalg.qr"]:
         return torch.linalg.qr(a)
     return torch.qr(a)
+
+
+def solve(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Solution of `a x = b` (`torch.linalg.solve`, torch ≥ 1.8;
+    `torch.solve` before, removed in recent versions)."""
+    if HAS["linalg.solve"]:
+        return torch.linalg.solve(a, b)
+    return torch.solve(b, a)[0]

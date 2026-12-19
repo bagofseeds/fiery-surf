@@ -31,6 +31,12 @@ which are then shared between calls instead of being computed by each.
 - [`sphere`][fiery.surf.functional.sphere]: spherical coordinates,
   great-circle distances, exponential and logarithmic maps, rotations,
   spherical triangles;
+- [`harmonics`][fiery.surf.functional.harmonics]: real spherical
+  harmonics, analysis and synthesis of fields on spherical meshes,
+  power spectra, smoothing;
+- [`spectral`][fiery.surf.functional.spectral]: Laplace–Beltrami
+  eigenmodes, fields in their basis, heat diffusion, heat kernel
+  signatures;
 - [`ico`][fiery.surf.functional.ico]: icospheres.
 
 Memory: no function holds more than a few arrays of the size of the
@@ -41,7 +47,7 @@ of vertices.
 
 from __future__ import annotations
 
-from . import sphere
+from . import harmonics, spectral, sphere
 from .barycentric import (
     Location,
     barycentric_coordinates,
@@ -163,6 +169,8 @@ __all__ = [
     "resample",
     "sample_points",
     "singular_values",
+    "harmonics",
+    "spectral",
     "sphere",
     "spherize",
     "spring_energy",
