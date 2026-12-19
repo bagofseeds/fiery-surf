@@ -73,7 +73,10 @@ class Multigrid:
     damping : float
         Weight of the Jacobi updates.
     coarse_iterations : int
-        Conjugate-gradient iterations on the coarsest level.
+        Maximum number of conjugate-gradient iterations on the coarsest
+        level (which should be solved accurately: an inexact coarse
+        solve makes the cycle vary from one application to the next,
+        which slows the conjugate gradients it preconditions).
     """
 
     def __init__(
@@ -84,7 +87,7 @@ class Multigrid:
         projections: Sequence[Operator] | None = None,
         smoothing: int = 2,
         damping: float = 0.8,
-        coarse_iterations: int = 50,
+        coarse_iterations: int = 200,
     ) -> None:
         if not (len(operators) == len(diagonals) == len(pyramid)):
             raise ValueError("Expected one operator and diagonal per level")

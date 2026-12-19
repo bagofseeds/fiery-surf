@@ -57,8 +57,9 @@ a topology shared by several meshes is never moved under their feet.
 ## What is in it
 
 - **Connectivity**: edges, 1-ring and k-ring neighbourhoods, neighbour sums,
-  means and smoothing, subdivision, multi-resolution pyramids (interpolation
-  and restriction between levels), boundary loops, orientation, connected
+  means and smoothing, subdivision, decimation (quadric-error edge
+  collapses, in parallel passes), multi-resolution pyramids of subdivisions
+  or decimations (interpolation and restriction between levels), boundary loops, orientation, connected
   components, Euler characteristic, genus.
 - **Geometry**: face and vertex normals, angles, face and vertex areas
   (barycentric or mixed Voronoi), centroid, area normalisation.

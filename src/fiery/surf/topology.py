@@ -1279,6 +1279,74 @@ class MeshPyramid(nn.Module):
         return cls(levels, maps), vertices
 
     @classmethod
+    def decimations(
+        cls,
+        coords: torch.Tensor,
+        topology: TopologyLike,
+        nb_levels: int,
+        factor: float = 4.0,
+        **kwargs,
+    ) -> tuple[MeshPyramid, list[torch.Tensor]]:
+        """
+        A mesh (the finest level) and `nb_levels - 1` successive
+        decimations of it, each with about `factor` times fewer vertices
+        (see [`decimate`][fiery.surf.functional.decimation.decimate]):
+        multi-resolution methods (e.g. multigrid) on any mesh.
+
+        Each map pairs the coarse vertices with the fine vertices that
+        were merged into them (pooling), and interpolates coarse values
+        at the fine vertices with their barycentric coordinates on the
+        coarse mesh (closest points).
+
+        Parameters
+        ----------
+        coords : (V, 3) tensor
+        topology : Topology or (F, 3) integer tensor
+        nb_levels : int
+        factor : float
+        **kwargs
+            Options of `decimate`.
+
+        Returns
+        -------
+        pyramid : MeshPyramid
+        vertices : list[(V_l, 3) tensor]
+            Vertices of each level (coarsest first).
+        """
+        from .functional.barycentric import locate
+        from .functional.decimation import decimate
+
+        topology = as_topology(topology, len(coords))
+        levels, maps, vertices = [topology], [], [coords]
+        for _ in range(nb_levels - 1):
+            fine, fine_coords = levels[0], vertices[0]
+            nb_fine = fine.nb_vertices
+            coarse = decimate(
+                fine_coords, fine, int(round(nb_fine / factor)), **kwargs
+            )
+            coarse_topology = Topology(coarse.faces, len(coarse.coords))
+            location = locate(
+                fine_coords,
+                coarse.coords,
+                coarse_topology,
+                "closest",
+                init=coarse.vertex_map,
+            )
+            index = coarse_topology.faces[location.faces]
+            link = MeshMap(
+                coarse.vertex_map,
+                torch.arange(nb_fine, device=coords.device),
+                len(coarse.coords),
+                nb_fine,
+                index,
+                location.barycentric,
+            )
+            levels.insert(0, coarse_topology)
+            maps.insert(0, link)
+            vertices.insert(0, coarse.coords)
+        return cls(levels, maps), vertices
+
+    @classmethod
     def subdivisions(cls, topology: Topology, nb_levels: int) -> MeshPyramid:
         """
         A topology (level 0) and `nb_levels - 1` successive edge-midpoint

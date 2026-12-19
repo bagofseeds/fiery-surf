@@ -72,3 +72,7 @@
 ::: fiery.surf.functional.distance
     options:
       heading_level: 2
+
+::: fiery.surf.functional.decimation
+    options:
+      heading_level: 2

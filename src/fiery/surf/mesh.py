@@ -474,6 +474,27 @@ class Mesh:
         """
         return self.with_coords(self.topology.smooth(self.coords, nb_iter))
 
+    def decimate(
+        self, target: int | float = 0.25, **kwargs
+    ) -> tuple[Mesh, torch.Tensor]:
+        """
+        Simplify the mesh by quadric-error edge collapses (see
+        [`decimate`][fiery.surf.functional.decimation.decimate]).
+
+        Parameters
+        ----------
+        target : int or float
+            Number (int) or fraction (float) of vertices to keep.
+
+        Returns
+        -------
+        mesh : Mesh
+        vertex_map : (V,) int64 tensor
+            Vertex of the new mesh that each vertex was merged into.
+        """
+        result = F.decimate(self.coords, self.topology, target, **kwargs)
+        return type(self)(result.coords, result.faces), result.vertex_map
+
     def subdivide(self) -> Mesh:
         """
         Split each triangle in four at the midpoints of its edges (see

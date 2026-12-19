@@ -47,6 +47,8 @@ which are then shared between calls instead of being computed by each.
   deformations, Jacobians;
 - [`volumes`][fiery.surf.functional.volumes]: values and gradients of
   volumes at points of surfaces;
+- [`decimation`][fiery.surf.functional.decimation]: simplification by
+  quadric-error edge collapses (parallel passes);
 - [`distance`][fiery.surf.functional.distance]: signed distances to
   closed surfaces, at points and on volumes;
 - [`intersections`][fiery.surf.functional.intersections]:
@@ -79,6 +81,7 @@ from .curvature import (
     principal_curvatures,
     quadric_fit,
 )
+from .decimation import Decimation, decimate
 from .differential import (
     Distortion,
     distortion,
@@ -142,6 +145,7 @@ from .operators import (
 from .parametrization import flatten_disc
 
 __all__ = [
+    "Decimation",
     "Distortion",
     "FLOW_OUTPUTS",
     "FlowMeasures",
@@ -159,6 +163,7 @@ __all__ = [
     "cotangents",
     "curvature",
     "curvature_mode",
+    "decimate",
     "distance_volume",
     "distortion",
     "divergence",
