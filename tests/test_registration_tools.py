@@ -129,6 +129,9 @@ def test_scalar_multigrid_rate() -> None:
         dict(membrane=1.0),
         dict(bending=100.0),
         dict(lame=(1.0, 1.0), membrane=0.1),
+        # mixtures, as SPM's (Shoot's defaults, then a balanced one)
+        dict(membrane=1e-3, bending=0.2, lame=(0.05, 0.2)),
+        dict(membrane=1.0, bending=100.0, lame=(1.0, 1.0)),
     ],
 )
 def test_registration_multigrid(weights: dict) -> None:
