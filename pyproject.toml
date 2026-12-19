@@ -42,14 +42,12 @@ io = [
 scipy = [
     "scipy",
 ]
-# spline interpolation of volumes at vertices (orders > 1)
-interpol = [
-    "fiery-interpol",
-]
+# Optional, not on PyPI yet (install from GitHub): fiery-interpol (spline
+# interpolation of volumes at vertices), fiery-distmap (far field of
+# distance volumes).
 all = [
     "nibabel",
     "scipy",
-    "fiery-interpol",
 ]
 test = [
     "pytest>=7",

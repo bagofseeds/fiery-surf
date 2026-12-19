@@ -12,7 +12,8 @@ or move the vertices to scanner space first.
 Nearest-neighbour and linear interpolation use
 `torch.nn.functional.grid_sample`. Higher spline orders, and other
 boundary conditions, use [`fiery.interpol`](https://bagofseeds.github.io/fiery-interpol/)
-(`pip install fiery-interpol`), if installed.
+(`pip install git+https://github.com/bagofseeds/fiery-interpol`), if
+installed.
 """
 
 from __future__ import annotations
@@ -105,7 +106,7 @@ def sample_volume(
     else:
         raise ImportError(
             f"Order {order} with bound {bound!r} needs fiery-interpol: "
-            "pip install fiery-interpol"
+            "pip install git+https://github.com/bagofseeds/fiery-interpol"
         )
     out = movedim(out.reshape(volume.shape[0], *batch), 0, -1)
     return out if channels else out[..., 0]

@@ -856,6 +856,53 @@ class Mesh:
         """
         return F.self_intersections(self.coords, self.topology, **kwargs)
 
+    def signed_distance(self, points: torch.Tensor, **kwargs) -> torch.Tensor:
+        """
+        Signed distance from points near a closed surface (positive
+        outside; see
+        [`signed_distance`][fiery.surf.functional.distance.signed_distance]).
+
+        Parameters
+        ----------
+        points : (N, 3) tensor
+
+        Returns
+        -------
+        distance : (N,) tensor
+        """
+        return F.signed_distance(points, self.coords, self.topology, **kwargs)
+
+    def distance_volume(
+        self,
+        shape: Sequence[int],
+        affine: torch.Tensor | None = None,
+        band: float = 2.0,
+        far: str = "auto",
+        signed: bool = True,
+    ) -> torch.Tensor:
+        """
+        Approximate signed distance from the voxels of a volume to a
+        closed surface (see
+        [`distance_volume`][fiery.surf.functional.distance.distance_volume]).
+
+        Parameters
+        ----------
+        shape : (3,) sequence[int]
+        affine : (4, 4) tensor, optional
+            Voxel-to-world matrix of the volume.
+        band : float
+            Half-width of the band of exact distances, in voxels.
+        far : {'auto', 'edt', 'truncate'}
+        signed : bool
+
+        Returns
+        -------
+        distance : (X, Y, Z) tensor
+        """
+        return F.distance_volume(
+            self.coords, self.topology, shape, affine, band, far, signed
+        )
+
     # ------------------------------------------------------------------
     # Planar maps and spherical harmonics
     # ------------------------------------------------------------------

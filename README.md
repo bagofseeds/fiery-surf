@@ -94,7 +94,12 @@ a topology shared by several meshes is never moved under their feet.
   geometric multigrid on icosphere pyramids (V-cycles, full multigrid, or
   as a preconditioner of conjugate gradients) for the Gauss–Newton steps.
 - **Volumes at vertices**: sampling and gradients (nearest, linear; spline
-  orders with `fiery-interpol`).
+  orders with [`fiery-interpol`](https://github.com/bagofseeds/fiery-interpol)).
+- **Signed distances** to closed surfaces: at points, and on volumes (exact
+  in a narrow band, angle-weighted pseudo-normals for signs, far field by
+  the distance transform of
+  [`fiery-distmap`](https://github.com/bagofseeds/fiery-distmap) or
+  truncation); **self-intersections** (spatial hash, exact tests).
 - **Cortical measures**: thickness, midthickness surface and volume, between
   white and pial surfaces or along a flow between them.
 - **Icospheres**.

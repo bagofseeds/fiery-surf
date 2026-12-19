@@ -47,6 +47,8 @@ which are then shared between calls instead of being computed by each.
   deformations, Jacobians;
 - [`volumes`][fiery.surf.functional.volumes]: values and gradients of
   volumes at points of surfaces;
+- [`distance`][fiery.surf.functional.distance]: signed distances to
+  closed surfaces, at points and on volumes;
 - [`intersections`][fiery.surf.functional.intersections]:
   self-intersections (spatial hash and exact tests);
 - [`ico`][fiery.surf.functional.ico]: icospheres.
@@ -89,6 +91,12 @@ from .differential import (
     metric_tensors,
     singular_values,
     vertex_to_face,
+)
+from .distance import (
+    Pseudonormals,
+    distance_volume,
+    pseudonormals,
+    signed_distance,
 )
 from .geometry import (
     centroid,
@@ -141,6 +149,7 @@ __all__ = [
     "Intersections",
     "Location",
     "MIDTHICKNESS_METHODS",
+    "Pseudonormals",
     "THICKNESS_METHODS",
     "VertexOperator",
     "barycentric_coordinates",
@@ -150,6 +159,7 @@ __all__ = [
     "cotangents",
     "curvature",
     "curvature_mode",
+    "distance_volume",
     "distortion",
     "divergence",
     "edge_lengths",
@@ -183,11 +193,13 @@ __all__ = [
     "nested_dissection",
     "normalize_area",
     "principal_curvatures",
+    "pseudonormals",
     "quadric_fit",
     "regularisers",
     "resample",
     "sample_points",
     "self_intersections",
+    "signed_distance",
     "singular_values",
     "spectral",
     "sphere",
