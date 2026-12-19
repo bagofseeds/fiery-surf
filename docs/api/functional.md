@@ -1,0 +1,30 @@
+# `fiery.surf.functional`
+
+::: fiery.surf.functional
+    options:
+      show_root_heading: false
+      members: false
+
+::: fiery.surf.functional.geometry
+    options:
+      heading_level: 2
+
+::: fiery.surf.functional.operators
+    options:
+      heading_level: 2
+
+::: fiery.surf.functional.curvature
+    options:
+      heading_level: 2
+
+::: fiery.surf.functional.inflation
+    options:
+      heading_level: 2
+
+::: fiery.surf.functional.metrics
+    options:
+      heading_level: 2
+
+::: fiery.surf.functional.ico
+    options:
+      heading_level: 2

@@ -4,24 +4,29 @@ extra_css = ["stylesheets/extra.css"]
 
 nav = [
   {"Fiery" = "https://bagofseeds.github.io/fiery/"},
-  {"Things" = "index.md"},
+  {"Surf" = "index.md"},
+  {"API" = [
+    {"fiery.surf" = "api/index.md"},
+    {"fiery.surf.functional" = "api/functional.md"},
+    {"fiery.surf.io" = "api/io.md"},
+  ]},
 ]
 
 # The site_name is shown in the page header and the browser window title
 #
 # Read more: https://zensical.org/docs/setup/basics/#site_name
-site_name = "fiery-things"
+site_name = "fiery-surf"
 
-site_description = "A template repository for fiery PyTorch matches."
+site_description = "Triangle meshes and surfaces in PyTorch."
 
 # The site_author attribute. This is used in the HTML head element.
 #
 # Read more: https://zensical.org/docs/setup/basics/#site_author
 site_author = "Yael Balbastre"
 
-site_url = "https://bagofseeds.github.io/fiery-things/"
-repo_url = "https://github.com/bagofseeds/fiery-things"
-repo_name = "bagofseeds/fiery-things"
+site_url = "https://bagofseeds.github.io/fiery-surf/"
+repo_url = "https://github.com/bagofseeds/fiery-surf"
+repo_name = "bagofseeds/fiery-surf"
 
 copyright = """
 Copyright &copy; 2026 The authors

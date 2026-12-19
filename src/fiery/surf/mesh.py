@@ -1,0 +1,663 @@
+"""
+Triangle meshes: vertex coordinates and their connectivity.
+
+A [`Mesh`][] holds the coordinates of its vertices and a
+[`Topology`][fiery.surf.topology.Topology]. Its methods are thin wrappers
+around the functions of [`fiery.surf.functional`][fiery.surf.functional],
+which take tensors.
+
+Meshes behave like tensors: operations return new meshes and leave
+theirs as they were. A mesh built from another one's coordinates
+(`white.with_coords(pial_coords)`, or the result of `smooth()`,
+`inflate()`, `spherize()`, ...) shares its topology, and with it the
+tables computed from the faces (edges, neighbours, ...): they are
+computed once for all the surfaces of a hemisphere.
+
+Nothing computed from the coordinates (normals, areas, curvatures, ...)
+is kept by the mesh: coordinates are often updated during an
+optimisation, and kept values would go stale.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Sequence
+
+import torch
+
+from . import functional as F
+from .topology import Topology, TopologyLike, as_topology
+
+if TYPE_CHECKING:
+    from .functional.operators import VertexOperator
+    from .io import PathLike
+
+__all__ = ["Mesh", "stack"]
+
+
+class Mesh:
+    """
+    A triangle mesh.
+
+    Parameters
+    ----------
+    coords : (..., V, 3) tensor
+        Vertex coordinates. Leading batch dimensions hold meshes that
+        share their faces; not every method accepts them (those that do
+        say so).
+    topology : Topology or (F, 3) integer tensor
+        Connectivity of the mesh, or its faces (oriented
+        counterclockwise seen from outside, as FreeSurfer's). A topology
+        is shared with the meshes built from this one.
+
+    Attributes
+    ----------
+    coords : (..., V, 3) tensor
+    topology : Topology
+    """
+
+    def __init__(self, coords: torch.Tensor, topology: TopologyLike) -> None:
+        coords = torch.as_tensor(coords)
+        if not coords.dtype.is_floating_point:
+            coords = coords.to(torch.get_default_dtype())
+        if coords.dim() < 2 or coords.shape[-1] != 3:
+            raise ValueError(
+                f"Expected (..., V, 3) coordinates, got {tuple(coords.shape)}"
+            )
+        if torch.is_tensor(topology):
+            topology = torch.as_tensor(topology).to(coords.device)
+        self.coords = coords
+        self.topology = as_topology(topology, coords.shape[-2])
+
+    # ------------------------------------------------------------------
+    # Construction, conversion
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def icosphere(
+        cls, level: int = 0, dtype: torch.dtype = torch.float32
+    ) -> Mesh:
+        """
+        Icosphere of a given level, on the unit sphere (see
+        [`icosphere`][fiery.surf.functional.ico.icosphere]).
+
+        Parameters
+        ----------
+        level : int
+            Number of subdivisions of the icosahedron: `10·4^level + 2`
+            vertices.
+        dtype : torch.dtype
+
+        Returns
+        -------
+        mesh : Mesh
+        """
+        coords, faces = F.icosphere(level, dtype)
+        return cls(coords, Topology(faces, len(coords)))
+
+    @classmethod
+    def read(cls, path: PathLike) -> Mesh:
+        """
+        Read a surface file: FreeSurfer binary or GIfTI (needs nibabel;
+        see [`read_surface`][fiery.surf.io.read_surface]).
+
+        Parameters
+        ----------
+        path : str or PathLike
+
+        Returns
+        -------
+        mesh : Mesh
+        """
+        from .io import read_surface
+
+        surface = read_surface(path)
+        return cls(surface.vertices, surface.faces)
+
+    def write(self, path: PathLike) -> None:
+        """
+        Write a surface file, without metadata (see
+        [`write_surface`][fiery.surf.io.write_surface]: use it to write
+        a volume geometry).
+
+        Parameters
+        ----------
+        path : str or PathLike
+            GIfTI if it ends with `.gii`, else FreeSurfer binary.
+        """
+        from .io import Surface, write_surface
+
+        if self.coords.dim() != 2:
+            raise ValueError("Only a single mesh can be written")
+        write_surface(path, Surface(self.coords, self.faces))
+
+    def with_coords(self, coords: torch.Tensor) -> Mesh:
+        """
+        A mesh with other coordinates and the same topology.
+
+        Parameters
+        ----------
+        coords : (..., V, 3) tensor
+
+        Returns
+        -------
+        mesh : Mesh
+        """
+        return type(self)(coords, self.topology)
+
+    def to(self, *args, **kwargs) -> Mesh:
+        """
+        A copy with its coordinates converted by `Tensor.to` (same
+        arguments), and its topology on their device. Returns `self` if
+        nothing changes.
+
+        Returns
+        -------
+        mesh : Mesh
+        """
+        coords = self.coords.to(*args, **kwargs)
+        topology = self.topology.to(coords.device)
+        if coords is self.coords and topology is self.topology:
+            return self
+        return type(self)(coords, topology)
+
+    def cpu(self) -> Mesh:
+        """A copy on the CPU (or `self`)."""
+        return self.to("cpu")
+
+    def cuda(self, device: int | torch.device | None = None) -> Mesh:
+        """A copy on a CUDA device (or `self`)."""
+        return self.to(torch.device("cuda") if device is None else device)
+
+    def float(self) -> Mesh:
+        """A copy with float32 coordinates (or `self`)."""
+        return self.to(torch.float32)
+
+    def double(self) -> Mesh:
+        """A copy with float64 coordinates (or `self`)."""
+        return self.to(torch.float64)
+
+    def detach(self) -> Mesh:
+        """A mesh whose coordinates are detached from the graph."""
+        return self.with_coords(self.coords.detach())
+
+    def clone(self) -> Mesh:
+        """A mesh with a copy of the coordinates (same topology)."""
+        return self.with_coords(self.coords.clone())
+
+    def requires_grad_(self, requires_grad: bool = True) -> Mesh:
+        """Record operations on the coordinates (in place); returns
+        `self`."""
+        self.coords.requires_grad_(requires_grad)
+        return self
+
+    def __repr__(self) -> str:
+        batch = tuple(self.coords.shape[:-2])
+        extra = f", batch={batch}" if batch else ""
+        return (
+            f"{type(self).__name__}(nb_vertices={self.nb_vertices}, "
+            f"nb_faces={self.nb_faces}{extra}, dtype={self.dtype}, "
+            f"device={self.device})"
+        )
+
+    # ------------------------------------------------------------------
+    # Properties
+    # ------------------------------------------------------------------
+
+    @property
+    def faces(self) -> torch.Tensor:
+        """`(F, 3)` vertex indices of each triangle."""
+        return self.topology.faces
+
+    @property
+    def nb_vertices(self) -> int:
+        """Number of vertices."""
+        return self.topology.nb_vertices
+
+    @property
+    def nb_faces(self) -> int:
+        """Number of triangles."""
+        return self.topology.nb_faces
+
+    @property
+    def batch_shape(self) -> torch.Size:
+        """Leading batch dimensions of the coordinates."""
+        return self.coords.shape[:-2]
+
+    @property
+    def dtype(self) -> torch.dtype:
+        """Data type of the coordinates."""
+        return self.coords.dtype
+
+    @property
+    def device(self) -> torch.device:
+        """Device of the coordinates."""
+        return self.coords.device
+
+    # ------------------------------------------------------------------
+    # Geometry
+    # ------------------------------------------------------------------
+
+    def face_normals(self, normalize: bool = False) -> torch.Tensor:
+        """
+        Normal of each triangle, of norm twice its area unless
+        `normalize` (see
+        [`face_normals`][fiery.surf.functional.geometry.face_normals]).
+        Batched.
+
+        Returns
+        -------
+        normals : (..., F, 3) tensor
+        """
+        return F.face_normals(self.coords, self.topology, normalize)
+
+    def vertex_normals(
+        self, area_weighted: bool = True, eps: float = 0.0
+    ) -> torch.Tensor:
+        """
+        Unit normal of each vertex (see
+        [`vertex_normals`][fiery.surf.functional.geometry.vertex_normals]).
+        Batched.
+
+        Returns
+        -------
+        normals : (..., V, 3) tensor
+        """
+        return F.vertex_normals(self.coords, self.topology, area_weighted, eps)
+
+    def face_areas(self) -> torch.Tensor:
+        """
+        Area of each triangle. Batched.
+
+        Returns
+        -------
+        areas : (..., F) tensor
+        """
+        return F.face_areas(self.coords, self.topology)
+
+    def vertex_areas(self, kind: str = "barycentric") -> torch.Tensor:
+        """
+        Area attached to each vertex (see
+        [`vertex_areas`][fiery.surf.functional.geometry.vertex_areas]).
+        Batched.
+
+        Returns
+        -------
+        areas : (..., V) tensor
+        """
+        return F.vertex_areas(self.coords, self.topology, kind)
+
+    def corner_angles(self) -> torch.Tensor:
+        """
+        Angle at each corner of each triangle. Batched.
+
+        Returns
+        -------
+        angles : (..., F, 3) tensor
+        """
+        return F.corner_angles(self.coords, self.topology)
+
+    def surface_area(self) -> torch.Tensor:
+        """
+        Total area. Batched.
+
+        Returns
+        -------
+        area : (...) tensor
+        """
+        return F.surface_area(self.coords, self.topology)
+
+    def centroid(self) -> torch.Tensor:
+        """
+        Centre of mass of the surface. Batched.
+
+        Returns
+        -------
+        centroid : (..., 3) tensor
+        """
+        return F.centroid(self.coords, self.topology)
+
+    def normalize_area(self) -> tuple[Mesh, torch.Tensor, torch.Tensor]:
+        """
+        Move the centroid to the origin and scale the surface to the area
+        of the unit sphere (see
+        [`normalize_area`][fiery.surf.functional.geometry.normalize_area]).
+        Batched.
+
+        Returns
+        -------
+        mesh : Mesh
+        center : (..., 3) tensor
+        scale : (...) tensor
+        """
+        coords, center, scale = F.normalize_area(self.coords, self.topology)
+        return self.with_coords(coords), center, scale
+
+    def edge_lengths(self) -> torch.Tensor:
+        """
+        Length of each edge, in the neighbour table of the topology (see
+        [`edge_lengths`][fiery.surf.functional.inflation.edge_lengths]).
+
+        Returns
+        -------
+        lengths : (V, K) tensor
+        """
+        return F.edge_lengths(self.coords, self.topology)
+
+    # ------------------------------------------------------------------
+    # Operators
+    # ------------------------------------------------------------------
+
+    def cotangents(self) -> torch.Tensor:
+        """
+        Cotangent of the angle at each corner of each triangle.
+
+        Returns
+        -------
+        cot : (F, 3) tensor
+        """
+        return F.cotangents(self.coords, self.topology)
+
+    def stiffness(self) -> VertexOperator:
+        """
+        Stiffness matrix (cotangent Laplacian) of linear finite elements
+        (see [`stiffness`][fiery.surf.functional.operators.stiffness]).
+
+        Returns
+        -------
+        operator : VertexOperator
+        """
+        return F.stiffness(self.coords, self.topology)
+
+    def mass(self, lumped: bool = False) -> VertexOperator:
+        """
+        Mass matrix of linear finite elements (see
+        [`mass`][fiery.surf.functional.operators.mass]).
+
+        Returns
+        -------
+        operator : VertexOperator
+        """
+        return F.mass(self.coords, self.topology, lumped)
+
+    # ------------------------------------------------------------------
+    # Curvature
+    # ------------------------------------------------------------------
+
+    def curvature(
+        self,
+        mode: str = "mean",
+        method: str = "quadric",
+        rings: int = 2,
+        smooth: int = 0,
+    ) -> torch.Tensor:
+        """
+        Curvature of each vertex (see
+        [`curvature`][fiery.surf.functional.curvature.curvature]).
+
+        Parameters
+        ----------
+        mode : {'mean', 'gaussian', 'k1', 'k2'}
+        method : {'quadric', 'cotangent'}
+        rings : int
+            Neighbourhood of the quadric fit.
+        smooth : int
+            Number of neighbour averages of the result.
+
+        Returns
+        -------
+        curvature : (V,) tensor
+        """
+        return F.curvature(
+            self.coords, self.topology, mode, method, rings, smooth
+        )
+
+    def principal_curvatures(
+        self,
+        method: str = "quadric",
+        rings: int = 2,
+        return_directions: bool = False,
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        """
+        Principal curvatures of each vertex (see
+        [`principal_curvatures`][fiery.surf.functional.curvature.principal_curvatures]).
+
+        Returns
+        -------
+        curvatures : (V, 2) tensor
+        directions : (V, 2, 3) tensor, if `return_directions`
+        """
+        return F.principal_curvatures(
+            self.coords,
+            self.topology,
+            method,
+            rings,
+            return_directions=return_directions,
+        )
+
+    def mean_curvature(self) -> torch.Tensor:
+        """
+        Mean curvature of each vertex, from the cotangent Laplacian (see
+        [`mean_curvature`][fiery.surf.functional.curvature.mean_curvature]).
+
+        Returns
+        -------
+        curvature : (V,) tensor
+        """
+        return F.mean_curvature(self.coords, self.topology)
+
+    def gaussian_curvature(self) -> torch.Tensor:
+        """
+        Gaussian curvature of each vertex, from angle defects (see
+        [`gaussian_curvature`][fiery.surf.functional.curvature.gaussian_curvature]).
+
+        Returns
+        -------
+        curvature : (V,) tensor
+        """
+        return F.gaussian_curvature(self.coords, self.topology)
+
+    # ------------------------------------------------------------------
+    # Smoothing, subdivision, inflation, spherical maps
+    # ------------------------------------------------------------------
+
+    def smooth(self, nb_iter: int = 1) -> Mesh:
+        """
+        Replace each vertex by the mean of itself and its neighbours,
+        `nb_iter` times (see
+        [`Topology.smooth`][fiery.surf.topology.Topology.smooth]).
+        Batched.
+
+        Returns
+        -------
+        mesh : Mesh
+        """
+        return self.with_coords(self.topology.smooth(self.coords, nb_iter))
+
+    def subdivide(self) -> Mesh:
+        """
+        Split each triangle in four at the midpoints of its edges (see
+        [`subdivide`][fiery.surf.topology.subdivide]). Batched.
+
+        Returns
+        -------
+        mesh : Mesh
+            Its vertices are those of this mesh followed by the
+            midpoints of its edges.
+        """
+        from .topology import subdivide
+
+        topology, link = subdivide(self.topology)
+        return type(self)(link.upsample(self.coords), topology)
+
+    def inflate(
+        self, method: str = "cmcf", **kwargs
+    ) -> tuple[Mesh, torch.Tensor]:
+        """
+        Inflate the surface (see
+        [`inflate`][fiery.surf.functional.inflation.inflate], which
+        lists the options of each method).
+
+        Parameters
+        ----------
+        method : {'cmcf', 'freesurfer'}
+
+        Returns
+        -------
+        inflated : Mesh
+            Same centroid and area as this one.
+        sulc : (V,) tensor
+            Sulcal depth: displacement along the normal accumulated
+            during the inflation (positive in sulci).
+        """
+        out = F.inflate(self.coords, self.topology, method, **kwargs)
+        return self.with_coords(out.vertices), out.sulc
+
+    def spherize(self, radius: float = 100.0, **kwargs) -> Mesh:
+        """
+        Conformal map of a closed surface of genus 0 onto a sphere (see
+        [`spherize`][fiery.surf.functional.inflation.spherize], which
+        lists the options).
+
+        Parameters
+        ----------
+        radius : float
+            Radius of the sphere, centred on 0.
+
+        Returns
+        -------
+        sphere : Mesh
+        """
+        return self.with_coords(
+            F.spherize(self.coords, self.topology, radius, **kwargs)
+        )
+
+    def flatness(self) -> torch.Tensor:
+        """
+        Mean distance from the neighbours of each vertex to its tangent
+        plane, relative to the mean edge length (see
+        [`flatness`][fiery.surf.functional.inflation.flatness]).
+
+        Returns
+        -------
+        flatness : () tensor
+        """
+        return F.flatness(self.coords, self.topology)
+
+    # ------------------------------------------------------------------
+    # Measures between two surfaces of the same topology
+    # ------------------------------------------------------------------
+
+    def _coords_of(self, other: Mesh | torch.Tensor) -> torch.Tensor:
+        coords = other.coords if isinstance(other, Mesh) else other
+        if coords.shape[-2] != self.nb_vertices:
+            raise ValueError(
+                f"Expected a mesh of {self.nb_vertices} vertices, got "
+                f"{coords.shape[-2]}"
+            )
+        return coords
+
+    def thickness(
+        self,
+        pial: Mesh | torch.Tensor,
+        method: str = "nearest",
+        max_thickness: float | None = 5.0,
+    ) -> torch.Tensor:
+        """
+        Cortical thickness between this (white) surface and a pial
+        surface of the same topology (see
+        [`thickness`][fiery.surf.functional.metrics.thickness]).
+
+        Parameters
+        ----------
+        pial : Mesh or (V, 3) tensor
+        method : {'nearest', 'chord'}
+        max_thickness : float, optional
+
+        Returns
+        -------
+        thickness : (V,) tensor
+        """
+        return F.thickness(
+            self.coords,
+            self._coords_of(pial),
+            self.topology,
+            method,
+            max_thickness,
+        )
+
+    def midthickness(
+        self, pial: Mesh | torch.Tensor, method: str = "mean"
+    ) -> Mesh:
+        """
+        Surface halfway between this (white) surface and a pial surface
+        of the same topology (see
+        [`midthickness`][fiery.surf.functional.metrics.midthickness]).
+
+        Returns
+        -------
+        mid : Mesh
+        """
+        return self.with_coords(
+            F.midthickness(self.coords, self._coords_of(pial), method)
+        )
+
+    def vertex_volumes(self, pial: Mesh | torch.Tensor) -> torch.Tensor:
+        """
+        Volume between this (white) surface and a pial surface of the
+        same topology, attached to each vertex (see
+        [`vertex_volumes`][fiery.surf.functional.metrics.vertex_volumes]).
+
+        Returns
+        -------
+        volumes : (V,) tensor
+        """
+        return F.vertex_volumes(
+            self.coords, self._coords_of(pial), self.topology
+        )
+
+    def nearest_vertices(
+        self,
+        points: torch.Tensor,
+        init: torch.Tensor | None = None,
+        max_iter: int = 1000,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """
+        Vertex of this mesh nearest to each point, by descent along the
+        edges from `init` (see
+        [`nearest_vertices`][fiery.surf.functional.metrics.nearest_vertices]).
+
+        Parameters
+        ----------
+        points : (N, 3) tensor
+        init : (N,) integer tensor, optional
+        max_iter : int
+
+        Returns
+        -------
+        index : (N,) int64 tensor
+        distance : (N,) tensor
+        """
+        return F.nearest_vertices(
+            points, self.coords, self.topology, init, max_iter
+        )
+
+
+def stack(meshes: Sequence[Mesh]) -> Mesh:
+    """
+    Stack meshes of the same topology into a batch.
+
+    Parameters
+    ----------
+    meshes : sequence[Mesh]
+        Meshes that share their topology (the same object).
+
+    Returns
+    -------
+    mesh : Mesh
+        Coordinates `(N, ..., V, 3)`, with the topology of the first.
+    """
+    meshes = list(meshes)
+    topology = meshes[0].topology
+    if any(mesh.topology is not topology for mesh in meshes[1:]):
+        raise ValueError("Only meshes that share their topology can stack")
+    return Mesh(torch.stack([mesh.coords for mesh in meshes]), topology)
