@@ -76,3 +76,23 @@ def test_topology_with_fallbacks() -> None:
     rows, cols = topology.edges.unbind(-1)
     slots = topology.slots(rows, cols)
     assert torch.equal(topology.neighbors.reshape(-1)[slots], cols)
+
+
+def test_asinh_and_eigh_fallbacks(old_torch: None) -> None:
+    x = torch.linspace(-5, 5, 11, dtype=torch.float64)
+    assert torch.allclose(_compat.asinh(x), torch.log(x + (x * x + 1).sqrt()))
+    if not hasattr(torch, "symeig") or _compat.TORCH_VERSION >= (2, 0):
+        pytest.skip("symeig is gone from this torch")
+    a = torch.randn(4, 4, dtype=torch.float64)
+    a = a + a.T
+    values, vectors = _compat.eigh(a)
+    assert torch.allclose(vectors @ torch.diag(values) @ vectors.T, a)
+
+
+def test_components_without_scatter_reduce(old_torch: None) -> None:
+    from fiery.surf.functional import icosphere
+    from fiery.surf.topology import Topology
+
+    _, faces = icosphere(1)
+    topology = Topology(torch.cat([faces, faces + 42]))
+    assert topology.nb_components == 2

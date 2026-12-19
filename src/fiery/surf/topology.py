@@ -43,7 +43,14 @@ from typing import Callable, Union
 import torch
 from torch import nn
 
-from ._compat import floor_divide, maximum, minimum, movedim, searchsorted
+from ._compat import (
+    HAS,
+    floor_divide,
+    maximum,
+    minimum,
+    movedim,
+    searchsorted,
+)
 
 __all__ = [
     "MeshMap",
@@ -291,7 +298,7 @@ def _connected_roots(edges: torch.Tensor, nb_vertices: int) -> torch.Tensor:
     larger root points to the smaller one), then compresses the paths to
     the roots. Every pass strictly lowers the root of a component that
     has an edge to another one, so the loop ends; it takes a few passes
-    on meshes (no scatter-min, which needs torch ≥ 1.12).
+    on meshes (fewer with the scatter-min of torch ≥ 1.12).
     """
     device = edges.device
     work = _index_device(device)
@@ -310,9 +317,12 @@ def _connected_roots(edges: torch.Tensor, nb_vertices: int) -> torch.Tensor:
             return parent.to(device)
         high = maximum(pi[apart], pj[apart])
         low = minimum(pi[apart], pj[apart])
-        # roots point to a smaller root of a linked component (with
-        # duplicates, any of them: all are valid links)
-        parent[high] = minimum(parent[high], low)
+        if HAS["scatter_reduce"]:
+            # roots point to the smallest root linked to them
+            parent.scatter_reduce_(0, high, low, "amin")
+        else:
+            # with duplicates, any of them: all are valid links
+            parent[high] = minimum(parent[high], low)
 
 
 #: Number of vertices whose k-ring is built at once.

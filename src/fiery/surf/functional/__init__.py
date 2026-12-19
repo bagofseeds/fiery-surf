@@ -25,6 +25,9 @@ which are then shared between calls instead of being computed by each.
   Jacobians and metric tensors of maps between meshes (inflation,
   spherical maps, flattening, charts), distortion, gradient,
   divergence, geodesic distances;
+- [`sphere`][fiery.surf.functional.sphere]: spherical coordinates,
+  great-circle distances, exponential and logarithmic maps, rotations,
+  spherical triangles;
 - [`ico`][fiery.surf.functional.ico]: icospheres.
 
 Memory: no function holds more than a few arrays of the size of the
@@ -35,6 +38,7 @@ of vertices.
 
 from __future__ import annotations
 
+from . import sphere
 from .curvature import (
     curvature,
     curvature_mode,
@@ -98,6 +102,7 @@ from .operators import (
 )
 
 __all__ = [
+    "sphere",
     "Distortion",
     "FLOW_OUTPUTS",
     "FlowMeasures",

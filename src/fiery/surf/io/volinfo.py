@@ -31,7 +31,7 @@ from typing import Sequence, Union
 
 import torch
 
-from .._compat import inv
+from .._compat import inv, qr
 
 __all__ = [
     "VolumeGeometry",
@@ -50,13 +50,6 @@ LIA = ((-1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0))
 def _vector(x: Vector, size: int = 3) -> torch.Tensor:
     x = torch.as_tensor(x, dtype=torch.float64).reshape(-1)
     return x.expand(size).clone() if len(x) == 1 else x
-
-
-def _qr(a: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    linalg = getattr(torch, "linalg", None)
-    if linalg is not None and hasattr(linalg, "qr"):
-        return linalg.qr(a)
-    return torch.qr(a)  # torch < 1.8
 
 
 @dataclasses.dataclass
@@ -180,7 +173,7 @@ class VolumeGeometry:
         center : (3,) tensor
         shear : (3,) tensor
         """
-        q, r = _qr(self.linear)
+        q, r = qr(self.linear)
         diagonal = torch.diagonal(r)
         signs = torch.where(
             diagonal < 0, -torch.ones_like(diagonal), torch.ones_like(diagonal)

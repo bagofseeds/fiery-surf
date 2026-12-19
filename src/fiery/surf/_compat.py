@@ -14,11 +14,14 @@ __all__ = [
     "TORCH_VERSION",
     "amax",
     "amin",
+    "asinh",
+    "eigh",
     "floor_divide",
     "hypot",
     "inv",
     "maximum",
     "minimum",
+    "qr",
     "movedim",
     "searchsorted",
 ]
@@ -48,6 +51,10 @@ HAS = {
     "amin": hasattr(torch.Tensor, "amin"),
     "rounding_mode": TORCH_VERSION >= (1, 8),
     "linalg.inv": _linalg is not None and hasattr(_linalg, "inv"),
+    "linalg.eigh": _linalg is not None and hasattr(_linalg, "eigh"),
+    "linalg.qr": _linalg is not None and hasattr(_linalg, "qr"),
+    "asinh": hasattr(torch, "asinh"),
+    "scatter_reduce": hasattr(torch.Tensor, "scatter_reduce_"),
 }
 del _linalg
 
@@ -140,3 +147,27 @@ def searchsorted(
     rank = torch.empty_like(qorder)
     rank[qorder] = torch.arange(len(qorder), device=qorder.device)
     return (qpos - rank).reshape(shape)
+
+
+def asinh(x: torch.Tensor) -> torch.Tensor:
+    """Inverse hyperbolic sine (`torch.asinh`, torch ≥ 1.6)."""
+    if HAS["asinh"]:
+        return torch.asinh(x)
+    a = x.abs()
+    return torch.sign(x) * torch.log(a + (a * a + 1).sqrt())
+
+
+def eigh(a: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Eigenvalues (ascending) and eigenvectors of symmetric matrices
+    (`torch.linalg.eigh`, torch ≥ 1.8; `symeig` before)."""
+    if HAS["linalg.eigh"]:
+        return torch.linalg.eigh(a)
+    return torch.symeig(a, eigenvectors=True)
+
+
+def qr(a: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Reduced QR decomposition (`torch.linalg.qr`, torch ≥ 1.8;
+    `torch.qr` before, removed in recent versions)."""
+    if HAS["linalg.qr"]:
+        return torch.linalg.qr(a)
+    return torch.qr(a)

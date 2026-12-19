@@ -36,6 +36,9 @@ Surfaces need not be closed or of genus 0, except where a function says
 so (spherical maps check it). Triangles must be oriented consistently,
 counterclockwise seen from outside, as FreeSurfer's.
 
+Maps between the sphere and the plane, with their Jacobians and metric
+tensors: [`fiery.surf.projections`][fiery.surf.projections].
+
 Reading and writing files: [`fiery.surf.io`][fiery.surf.io] (GIfTI and
 MGH need nibabel).
 
@@ -47,7 +50,7 @@ MIT; see `THIRD_PARTY_NOTICES.md`).
 
 from __future__ import annotations
 
-from . import functional
+from . import functional, projections
 from .mesh import Mesh, stack
 from .topology import (
     MeshMap,
@@ -70,6 +73,7 @@ __all__ = [
     "__version__",
     "as_topology",
     "functional",
+    "projections",
     "stack",
     "subdivide",
 ]

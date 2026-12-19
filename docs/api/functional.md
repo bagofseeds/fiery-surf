@@ -28,3 +28,11 @@
 ::: fiery.surf.functional.ico
     options:
       heading_level: 2
+
+::: fiery.surf.functional.differential
+    options:
+      heading_level: 2
+
+::: fiery.surf.functional.sphere
+    options:
+      heading_level: 2

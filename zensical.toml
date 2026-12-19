@@ -8,6 +8,7 @@ nav = [
   {"API" = [
     {"fiery.surf" = "api/index.md"},
     {"fiery.surf.functional" = "api/functional.md"},
+    {"fiery.surf.projections" = "api/projections.md"},
     {"fiery.surf.io" = "api/io.md"},
   ]},
 ]
