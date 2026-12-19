@@ -36,6 +36,8 @@ which are then shared between calls instead of being computed by each.
 - [`harmonics`][fiery.surf.functional.harmonics]: real spherical
   harmonics, analysis and synthesis of fields on spherical meshes,
   rotations, power spectra, smoothing;
+- [`unfolding`][fiery.surf.functional.unfolding]: spherical maps with
+  low distortion (symmetric Dirichlet energy), as `mris_sphere`;
 - [`spectral`][fiery.surf.functional.spectral]: Laplace–Beltrami
   eigenmodes, fields in their basis, heat diffusion, heat kernel
   signatures;
@@ -57,6 +59,8 @@ which are then shared between calls instead of being computed by each.
   quadric-error edge collapses (parallel passes);
 - [`distance`][fiery.surf.functional.distance]: signed distances to
   closed surfaces, at points and on volumes;
+- [`intrinsic`][fiery.surf.functional.intrinsic]: intrinsic Delaunay
+  triangulations and their Laplacian (no negative weights);
 - [`intersections`][fiery.surf.functional.intersections]:
   self-intersections (spatial hash and exact tests);
 - [`ico`][fiery.surf.functional.ico]: icospheres.
@@ -134,6 +138,7 @@ from .inflation import (
     Inflated,
     edge_lengths,
     flatness,
+    folding_energy,
     inflate,
     inflate_cmcf,
     inflate_freesurfer,
@@ -142,6 +147,12 @@ from .inflation import (
     spring_energy,
 )
 from .intersections import Intersections, self_intersections
+from .intrinsic import (
+    IntrinsicTriangulation,
+    cotangents_from_lengths,
+    intrinsic_delaunay,
+    intrinsic_stiffness,
+)
 from .metrics import (
     FLOW_OUTPUTS,
     MIDTHICKNESS_METHODS,
@@ -163,6 +174,7 @@ from .operators import (
 )
 from .parametrization import flatten_disc
 from .spectral import fwhm_to_time, smooth_fwhm
+from .unfolding import sphere_distortion, unfold_sphere
 
 __all__ = [
     "Clusters",
@@ -172,6 +184,7 @@ __all__ = [
     "FlowMeasures",
     "Inflated",
     "Intersections",
+    "IntrinsicTriangulation",
     "Location",
     "MIDTHICKNESS_METHODS",
     "Pseudonormals",
@@ -185,6 +198,7 @@ __all__ = [
     "compare_surfaces",
     "corner_angles",
     "cotangents",
+    "cotangents_from_lengths",
     "curvature",
     "curvature_mode",
     "decimate",
@@ -200,6 +214,7 @@ __all__ = [
     "flatten_disc",
     "flow_drift",
     "flows",
+    "folding_energy",
     "fwhm_to_time",
     "gaussian_curvature",
     "geodesic_distance",
@@ -211,6 +226,8 @@ __all__ = [
     "inflate_cmcf",
     "inflate_freesurfer",
     "interpolate",
+    "intrinsic_delaunay",
+    "intrinsic_stiffness",
     "iter_icospheres",
     "jacobians",
     "locate",
@@ -236,11 +253,13 @@ __all__ = [
     "smooth_fwhm",
     "spectral",
     "sphere",
+    "sphere_distortion",
     "spherize",
     "spring_energy",
     "stiffness",
     "surface_area",
     "thickness",
+    "unfold_sphere",
     "vertex_areas",
     "vertex_normals",
     "vertex_to_face",

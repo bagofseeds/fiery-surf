@@ -69,6 +69,7 @@ __all__ = [
     "Inflated",
     "edge_lengths",
     "flatness",
+    "folding_energy",
     "inflate",
     "inflate_cmcf",
     "inflate_freesurfer",
@@ -144,6 +145,7 @@ def inflate_cmcf(
     tol: float = 1e-2,
     max_iter: int = 100,
     target_flatness: float = 0.0,
+    delaunay: bool = False,
 ) -> Inflated:
     """
     Inflate a surface by conformalized mean-curvature flow.
@@ -169,6 +171,13 @@ def inflate_cmcf(
     target_flatness : float
         If positive, stop earlier when the [`flatness`][] of the surface
         reaches this value.
+    delaunay : bool
+        Build the stiffness matrix on the intrinsic Delaunay
+        triangulation of the surface (see
+        [`intrinsic`][fiery.surf.functional.intrinsic]): no negative
+        weights from obtuse triangles, which can fold triangles on
+        meshes with many near-degenerate ones; slower, and no better on
+        regular cortical meshes.
 
     Returns
     -------
@@ -178,15 +187,49 @@ def inflate_cmcf(
     x, center, scale = normalize_area(coords, topology)
     sulc = coords.new_zeros(len(coords))
 
-    flow = _cmcf_steps(x, step_size, tol, max_iter, topology)
+    flow = _cmcf_steps(x, step_size, tol, max_iter, topology, False, delaunay)
     for _ in range(steps):
         if target_flatness and flatness(x, topology) <= target_flatness:
             break
         x, displacement, normals, _ = next(flow)
         sulc.add_(dot(displacement, normals))
     flow.close()
-
     return Inflated(torch.addcmul(center, x, scale), sulc.mul_(scale))
+
+
+def folding_energy(
+    coords: torch.Tensor,
+    topology: TopologyLike,
+    reference: torch.Tensor,
+    margin: float = 0.1,
+) -> torch.Tensor:
+    """
+    Barrier against folded triangles: `Σ_f relu(margin ā - s_f)² / ā`,
+    with `s_f` the area of triangle `f` signed by a reference
+    orientation (positive when its normal agrees with the reference,
+    negative when it is folded), and `ā` the mean triangle area.
+
+    Parameters
+    ----------
+    coords : (V, 3) tensor
+    topology : Topology or (F, 3) integer tensor
+    reference : (F, 3) tensor
+        Unit reference orientation of each triangle, e.g. the mean of
+        the (smooth) vertex normals of its corners, or the radial
+        direction on a sphere.
+    margin : float
+        Penalise triangles whose signed area is below this fraction of
+        the mean area.
+
+    Returns
+    -------
+    energy : () tensor
+    """
+    normals = face_normals(coords, topology)
+    signed = 0.5 * dot(normals, reference)
+    mean = normals.norm(dim=-1).mean().detach() / 2
+    gap = (margin * mean - signed).clamp_min(0)
+    return (gap * gap).sum() / mean
 
 
 def _cmcf_steps(
@@ -196,6 +239,7 @@ def _cmcf_steps(
     max_iter: int,
     topology: Topology,
     direct: bool = False,
+    delaunay: bool = False,
 ) -> Iterator[tuple[torch.Tensor, ...]]:
     """
     Steps of the conformalized mean-curvature flow of a surface scaled
@@ -220,9 +264,11 @@ def _cmcf_steps(
     mass : (V, 1) tensor
         Vertex areas before the step.
     """
-    stiff = stiffness(x, topology)
+    stiff = stiffness(x, topology, delaunay)
     system = VertexOperator(
-        stiff.diagonal.mul_(step_size), stiff.weights.mul_(step_size), topology
+        stiff.diagonal.mul_(step_size),
+        stiff.weights.mul_(step_size),
+        stiff.topology,
     )
     del stiff
     displacement = None
@@ -296,6 +342,7 @@ def spherize(
     solver: str = "auto",
     check: bool = True,
     mobius: bool = False,
+    delaunay: bool = False,
 ) -> torch.Tensor:
     """
     Map a closed surface of genus 0 onto a sphere, by conformalized
@@ -305,7 +352,10 @@ def spherize(
     The map is conformal: it preserves angles, not areas or distances.
     FreeSurfer's `mris_sphere` instead minimises the metric distortion
     of the inflated surface, so this map cannot replace FreeSurfer's
-    `?h.sphere` in `mris_register`.
+    `?h.sphere` in `mris_register`;
+    [`unfold_sphere`][fiery.surf.functional.unfolding.unfold_sphere]
+    starts from it and lowers its distortion of areas (by a factor of
+    three on a white surface), without folds.
 
     The flow stops when a step moves the surface (scaled to the area of
     the unit sphere) by less than `rtol` in root mean square (weighted
@@ -338,6 +388,9 @@ def spherize(
         (`'direct'`: much faster, always on the CPU, needs SciPy and, on
         Linux, torch 2.0) or by conjugate gradient (`'cg'`). `'auto'`:
         direct if possible.
+    delaunay : bool
+        Build the stiffness matrix on the intrinsic Delaunay
+        triangulation of the surface (see `inflate_cmcf`).
     mobius : bool
         Möbius-centre the map (see
         [`mobius_centre`][fiery.surf.functional.sphere.mobius_centre]),
@@ -365,7 +418,7 @@ def spherize(
     x, _, _ = normalize_area(coords, topology)
 
     direct = _use_direct(solver)
-    flow = _cmcf_steps(x, step_size, tol, max_iter, topology, direct)
+    flow = _cmcf_steps(x, step_size, tol, max_iter, topology, direct, delaunay)
     for step in range(max_steps):
         previous = x
         x, _, _, mass = next(flow)
@@ -551,6 +604,7 @@ def inflate_freesurfer(
     distortion: float = 0.1,
     step_size: float = 1.0,
     target_flatness: float = 0.008,
+    reference: torch.Tensor | None = None,
 ) -> Inflated:
     """
     Inflate a surface by descent of a spring and a metric-distortion
@@ -582,6 +636,15 @@ def inflate_freesurfer(
     step_size : float
         Initial step, relative to `n / (max degree)` (whose spring step
         moves each vertex to the centroid of its neighbours).
+    target_flatness : float
+        Stop when the [`flatness`][] of the surface reaches this value.
+    reference : (V, 3) tensor, optional
+        Coordinates of the surface whose edge lengths (scaled to the
+        area of the input) the metric distortion keeps. Default: the
+        input itself, which is the original surface when it is inflated
+        directly. Pass the original surface when the input is not it,
+        e.g. to refine an inflation from another method:
+        `inflate_freesurfer(inflated, faces, reference=white)`.
 
     Returns
     -------
@@ -589,7 +652,19 @@ def inflate_freesurfer(
     """
     topology = as_topology(topology, len(coords))
     center, area = _centroid_and_area(coords, topology)
-    target = edge_lengths(coords, topology)
+    if reference is None:
+        target = edge_lengths(coords, topology)
+    else:
+        if not torch.is_tensor(reference) or reference.shape != coords.shape:
+            raise TypeError(
+                "reference must be the (V, 3) coordinates of the surface "
+                "whose lengths are kept (e.g. the original surface), "
+                f"got {type(reference).__name__}"
+            )
+        # lengths of the reference, scaled to the area of the input
+        _, reference_area = _centroid_and_area(reference, topology)
+        scale = (area / reference_area).sqrt()
+        target = edge_lengths(reference, topology) * scale
     nb_edges = float(topology.degree.sum()) / 2
     base = nb_edges / float(topology.degree.max())
 

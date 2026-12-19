@@ -558,6 +558,31 @@ class Mesh:
             F.spherize(self.coords, self.topology, radius, **kwargs)
         )
 
+    def unfold_sphere(
+        self, sphere: Mesh | torch.Tensor | None = None, **kwargs
+    ) -> Mesh:
+        """
+        Spherical map with low distortion of areas and angles, and
+        without folds (see
+        [`unfold_sphere`][fiery.surf.functional.unfolding.unfold_sphere]):
+        the symmetric Dirichlet energy, from a first (by default
+        conformal) map.
+
+        Parameters
+        ----------
+        sphere : Mesh or (V, 3) tensor, optional
+            First map (default: `self.spherize()`).
+
+        Returns
+        -------
+        sphere : Mesh
+        """
+        if isinstance(sphere, Mesh):
+            sphere = sphere.coords
+        return self.with_coords(
+            F.unfold_sphere(self.coords, self.topology, sphere, **kwargs)
+        )
+
     def flatness(self) -> torch.Tensor:
         """
         Mean distance from the neighbours of each vertex to its tangent
