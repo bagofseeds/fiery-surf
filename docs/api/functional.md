@@ -52,3 +52,15 @@
 ::: fiery.surf.functional.parametrization
     options:
       heading_level: 2
+
+::: fiery.surf.functional.regularisers
+    options:
+      heading_level: 2
+
+::: fiery.surf.functional.flows
+    options:
+      heading_level: 2
+
+::: fiery.surf.functional.volumes
+    options:
+      heading_level: 2

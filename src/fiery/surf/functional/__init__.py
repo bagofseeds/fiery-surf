@@ -39,6 +39,14 @@ which are then shared between calls instead of being computed by each.
 - [`spectral`][fiery.surf.functional.spectral]: Laplace–Beltrami
   eigenmodes, fields in their basis, heat diffusion, heat kernel
   signatures;
+- [`regularisers`][fiery.surf.functional.regularisers]: regularisers of
+  tangent velocity fields (absolute, membrane, bending, linear
+  elasticity), as DARTEL's;
+- [`flows`][fiery.surf.functional.flows]: deformations of the sphere:
+  exponentiation of velocities, composition, resampling through
+  deformations, Jacobians;
+- [`volumes`][fiery.surf.functional.volumes]: values and gradients of
+  volumes at points of surfaces;
 - [`ico`][fiery.surf.functional.ico]: icospheres.
 
 Memory: no function holds more than a few arrays of the size of the
@@ -173,9 +181,12 @@ __all__ = [
     "resample",
     "sample_points",
     "singular_values",
+    "flows",
     "harmonics",
+    "regularisers",
     "spectral",
     "sphere",
+    "volumes",
     "spherize",
     "spring_energy",
     "stiffness",

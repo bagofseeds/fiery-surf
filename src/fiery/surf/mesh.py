@@ -817,6 +817,34 @@ class Mesh:
             self.coords, self.topology, nb_points, generator
         )
 
+    def sample_volume(
+        self,
+        volume: torch.Tensor,
+        affine: torch.Tensor | None = None,
+        order: int = 1,
+        bound: str = "zero",
+    ) -> torch.Tensor:
+        """
+        Values of a volume at the vertices (see
+        [`sample_volume`][fiery.surf.functional.volumes.sample_volume];
+        FreeSurfer surfaces need the tkr affine of their volume).
+
+        Parameters
+        ----------
+        volume : (X, Y, Z) or (C, X, Y, Z) tensor
+        affine : (4, 4) tensor, optional
+            Voxel-to-world matrix of the volume.
+        order : int
+        bound : str
+
+        Returns
+        -------
+        values : (..., V) or (..., V, C) tensor
+        """
+        return F.volumes.sample_volume(
+            volume, self.coords, affine, order, bound
+        )
+
     # ------------------------------------------------------------------
     # Planar maps and spherical harmonics
     # ------------------------------------------------------------------

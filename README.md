@@ -87,6 +87,14 @@ a topology shared by several meshes is never moved under their feet.
   or quadrature) and synthesis on spherical meshes, power spectra,
   smoothing; **Laplace–Beltrami eigenmodes**, heat diffusion and heat
   kernel signatures on any surface.
+- **Spherical registration tools**: regularisers of tangent velocity
+  fields (absolute, membrane, bending, linear elasticity with covariant
+  derivatives: rotations are free), exponentiation of velocities by scaling
+  and squaring, composition, resampling through deformations, Jacobians;
+  geometric multigrid on icosphere pyramids (V-cycles, full multigrid, or
+  as a preconditioner of conjugate gradients) for the Gauss–Newton steps.
+- **Volumes at vertices**: sampling and gradients (nearest, linear; spline
+  orders with `fiery-interpol`).
 - **Cortical measures**: thickness, midthickness surface and volume, between
   white and pial surfaces or along a flow between them.
 - **Icospheres**.

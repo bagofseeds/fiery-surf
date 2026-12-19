@@ -36,6 +36,9 @@ Surfaces need not be closed or of genus 0, except where a function says
 so (spherical maps check it). Triangles must be oriented consistently,
 counterclockwise seen from outside, as FreeSurfer's.
 
+Multigrid solvers on mesh pyramids (e.g. the Gauss–Newton steps of
+spherical registration): [`fiery.surf.multigrid`][fiery.surf.multigrid].
+
 Maps between the sphere and the plane, with their Jacobians and metric
 tensors: [`fiery.surf.projections`][fiery.surf.projections].
 
@@ -50,7 +53,7 @@ MIT; see `THIRD_PARTY_NOTICES.md`).
 
 from __future__ import annotations
 
-from . import functional, projections
+from . import functional, multigrid, projections
 from .mesh import Mesh, stack
 from .topology import (
     MeshMap,
@@ -73,6 +76,7 @@ __all__ = [
     "__version__",
     "as_topology",
     "functional",
+    "multigrid",
     "projections",
     "stack",
     "subdivide",

@@ -42,9 +42,14 @@ io = [
 scipy = [
     "scipy",
 ]
+# spline interpolation of volumes at vertices (orders > 1)
+interpol = [
+    "fiery-interpol",
+]
 all = [
     "nibabel",
     "scipy",
+    "fiery-interpol",
 ]
 test = [
     "pytest>=7",
