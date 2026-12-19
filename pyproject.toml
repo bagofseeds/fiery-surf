@@ -88,6 +88,10 @@ distance-dirty = "{base_version}+{distance}.{vcs}{rev}.dirty"
 [tool.versioningit.write]
 file = "src/fiery/surf/_version.py"
 
+[tool.coverage.run]
+source = ["fiery.surf"]
+omit = ["tests/*", "*/_version.py"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
