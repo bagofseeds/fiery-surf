@@ -28,10 +28,13 @@ are counted in `remaining`.
 The intrinsic triangulation is only used to build operators: functions
 that use it (e.g. `stiffness(..., delaunay=True)`, inflation, spherical
 maps, flattening) return values at the same vertices, to use with the
-original faces. Guarantees hold for the intrinsic triangles: maps built
-with it fold far fewer of the original triangles (half as many, on a
-synthetic cortex with deep sulci), but not necessarily none; see the
-fold barrier
+original faces. Guarantees hold for the intrinsic triangles, not
+necessarily for the original ones. On a synthetic cortex with deep,
+cusped sulci (many near-degenerate triangles), maps built with it fold
+half as many original triangles; on a real white surface (246k
+vertices), the plain cotangent Laplacian folds none either, and the
+intrinsic one is slower (it is therefore an option, not the default).
+See also the fold barrier
 [`folding_energy`][fiery.surf.functional.inflation.folding_energy].
 
 References

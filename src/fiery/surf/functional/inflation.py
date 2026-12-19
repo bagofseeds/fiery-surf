@@ -145,7 +145,7 @@ def inflate_cmcf(
     tol: float = 1e-2,
     max_iter: int = 100,
     target_flatness: float = 0.0,
-    delaunay: bool = True,
+    delaunay: bool = False,
 ) -> Inflated:
     """
     Inflate a surface by conformalized mean-curvature flow.
@@ -174,9 +174,10 @@ def inflate_cmcf(
     delaunay : bool
         Build the stiffness matrix on the intrinsic Delaunay
         triangulation of the surface (see
-        [`intrinsic`][fiery.surf.functional.intrinsic]): without it,
-        obtuse triangles (e.g. on the walls of deep sulci) give negative
-        weights, which can fold triangles.
+        [`intrinsic`][fiery.surf.functional.intrinsic]): no negative
+        weights from obtuse triangles, which can fold triangles on
+        meshes with many near-degenerate ones; slower, and no better on
+        regular cortical meshes.
 
     Returns
     -------
@@ -238,7 +239,7 @@ def _cmcf_steps(
     max_iter: int,
     topology: Topology,
     direct: bool = False,
-    delaunay: bool = True,
+    delaunay: bool = False,
 ) -> Iterator[tuple[torch.Tensor, ...]]:
     """
     Steps of the conformalized mean-curvature flow of a surface scaled
@@ -341,7 +342,7 @@ def spherize(
     solver: str = "auto",
     check: bool = True,
     mobius: bool = False,
-    delaunay: bool = True,
+    delaunay: bool = False,
 ) -> torch.Tensor:
     """
     Map a closed surface of genus 0 onto a sphere, by conformalized
@@ -351,7 +352,10 @@ def spherize(
     The map is conformal: it preserves angles, not areas or distances.
     FreeSurfer's `mris_sphere` instead minimises the metric distortion
     of the inflated surface, so this map cannot replace FreeSurfer's
-    `?h.sphere` in `mris_register`.
+    `?h.sphere` in `mris_register`;
+    [`unfold_sphere`][fiery.surf.functional.unfolding.unfold_sphere]
+    starts from it and lowers its distortion of areas (by a factor of
+    three on a white surface), without folds.
 
     The flow stops when a step moves the surface (scaled to the area of
     the unit sphere) by less than `rtol` in root mean square (weighted
@@ -386,8 +390,7 @@ def spherize(
         direct if possible.
     delaunay : bool
         Build the stiffness matrix on the intrinsic Delaunay
-        triangulation of the surface (no negative weights, which can
-        fold triangles).
+        triangulation of the surface (see `inflate_cmcf`).
     mobius : bool
         Möbius-centre the map (see
         [`mobius_centre`][fiery.surf.functional.sphere.mobius_centre]),

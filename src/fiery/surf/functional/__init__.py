@@ -36,6 +36,8 @@ which are then shared between calls instead of being computed by each.
 - [`harmonics`][fiery.surf.functional.harmonics]: real spherical
   harmonics, analysis and synthesis of fields on spherical meshes,
   rotations, power spectra, smoothing;
+- [`unfolding`][fiery.surf.functional.unfolding]: spherical maps with
+  low distortion (symmetric Dirichlet energy), as `mris_sphere`;
 - [`spectral`][fiery.surf.functional.spectral]: Laplace–Beltrami
   eigenmodes, fields in their basis, heat diffusion, heat kernel
   signatures;
@@ -172,6 +174,7 @@ from .operators import (
 )
 from .parametrization import flatten_disc
 from .spectral import fwhm_to_time, smooth_fwhm
+from .unfolding import sphere_distortion, unfold_sphere
 
 __all__ = [
     "Clusters",
@@ -250,11 +253,13 @@ __all__ = [
     "smooth_fwhm",
     "spectral",
     "sphere",
+    "sphere_distortion",
     "spherize",
     "spring_energy",
     "stiffness",
     "surface_area",
     "thickness",
+    "unfold_sphere",
     "vertex_areas",
     "vertex_normals",
     "vertex_to_face",

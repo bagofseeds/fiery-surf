@@ -10,9 +10,9 @@ neighbours, which is a linear system:
   orientation (the map is bijective), whatever the geometry, but angles
   and areas are distorted;
 - `'cotangent'` weights (a discrete harmonic map, Pinkall and Polthier):
-  closer to a conformal map; on the intrinsic Delaunay triangulation
-  (default), its weights are non-negative and it is bijective too
-  (otherwise, triangles with obtuse angles can flip).
+  closer to a conformal map, but triangles with obtuse angles can flip;
+  on the intrinsic Delaunay triangulation (`delaunay=True`), its weights
+  are non-negative and it is bijective too.
 
 The distortion of the result is measured by
 [`distortion`][fiery.surf.functional.differential.distortion]. Closed
@@ -49,7 +49,7 @@ def flatten_disc(
     topology: TopologyLike,
     weights: str = "cotangent",
     solver: str = "auto",
-    delaunay: bool = True,
+    delaunay: bool = False,
     tol: float = 1e-10,
     max_iter: int = 10000,
 ) -> torch.Tensor:
