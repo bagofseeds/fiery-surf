@@ -33,6 +33,7 @@ import warnings
 
 import torch
 
+from .._compat import maximum
 from ..topology import Topology, as_topology, pad_with_self
 from .geometry import (
     TopologyLike,
@@ -62,11 +63,12 @@ class VertexOperator:
     """
 
     diagonal: torch.Tensor
-    """`(V,)` diagonal."""
+    """`(..., V)` diagonal (leading dimensions: a batch of matrices with
+    the same sparsity, e.g. of several meshes with the same faces)."""
 
     weights: torch.Tensor | None = None
-    """`(V, K)` off-diagonal entries, aligned with `topology.neighbors`
-    (`None`: a diagonal matrix)."""
+    """`(..., V, K)` off-diagonal entries, aligned with
+    `topology.neighbors` (`None`: a diagonal matrix)."""
 
     topology: Topology | None = None
     """Connectivity of the mesh (needed with `weights`)."""
@@ -87,7 +89,7 @@ class VertexOperator:
         -------
         y : (..., V, C) tensor
         """
-        diagonal = self.diagonal[:, None].to(x)
+        diagonal = self.diagonal[..., None].to(x)
         if self.weights is None:
             return x * diagonal
         if self.topology.uses_csr(x, self.weights):
@@ -106,6 +108,8 @@ class VertexOperator:
         -------
         matrix : (V, V) sparse tensor
         """
+        if self.diagonal.dim() != 1:
+            raise ValueError("Only a single matrix can be made sparse")
         nv = len(self.diagonal)
         device = self.diagonal.device
         if self.weights is None:
@@ -137,37 +141,39 @@ def cotangents(coords: torch.Tensor, topology: TopologyLike) -> torch.Tensor:
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
 
     Returns
     -------
-    cot : (F, 3) tensor
+    cot : (..., F, 3) tensor
         Cotangent at `faces[:, k]`, for `k = 0, 1, 2`. Degenerate
         triangles count as having an area of at least `1e-4` times the
         mean area (as in LaPy).
     """
     # cot = (e1 · e2) / |e1 x e2|, with |e1 x e2| twice the area
     sqlen, twice_area = _triangle_shape(coords, topology)
-    twice_area = twice_area.clamp_min_(1e-4 * twice_area.mean())
-    return _corner_dots(sqlen).div_(twice_area[:, None])
+    floor = 1e-4 * twice_area.mean(-1, keepdim=True)
+    twice_area = maximum(twice_area, floor)
+    return _corner_dots(sqlen).div_(twice_area[..., None])
 
 
 def _edge_weights(values: torch.Tensor, topology: Topology) -> torch.Tensor:
-    """Accumulate one value per corner of each triangle `(F, 3)` onto the
-    edge opposite to that corner, in both directions: a `(V, K)` table
-    aligned with `topology.neighbors`."""
+    """Accumulate one value per corner of each triangle `(..., F, 3)`
+    onto the edge opposite to that corner, in both directions: a
+    `(..., V, K)` table aligned with `topology.neighbors`."""
     device = topology.neighbors.device
     faces = topology.faces.to(device)
-    values = values.to(device).reshape(-1)
+    batch = values.shape[:-2]
+    values = values.to(device).reshape(batch + (-1,))
     # the edge opposite to corner k joins corners k + 1 and k + 2
     ends = faces[:, [1, 2, 0]].reshape(-1)
     starts = faces[:, [2, 0, 1]].reshape(-1)
-    out = values.new_zeros(topology.neighbors.numel())
-    out.index_add_(0, topology.slots(ends, starts), values)
-    out.index_add_(0, topology.slots(starts, ends), values)
-    return out.reshape(topology.neighbors.shape)
+    out = values.new_zeros(batch + (topology.neighbors.numel(),))
+    out.index_add_(-1, topology.slots(ends, starts), values)
+    out.index_add_(-1, topology.slots(starts, ends), values)
+    return out.reshape(batch + tuple(topology.neighbors.shape))
 
 
 def stiffness(
@@ -184,7 +190,7 @@ def stiffness(
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
 
@@ -192,7 +198,7 @@ def stiffness(
     -------
     stiffness : VertexOperator
     """
-    topology = as_topology(topology, len(coords))
+    topology = as_topology(topology, coords.shape[-2])
     half_cot = cotangents(coords, topology).mul_(-0.5)
     weights = _edge_weights(half_cot, topology).to(coords.device)
     return VertexOperator(weights.sum(-1).neg_(), weights, topology)
@@ -214,7 +220,7 @@ def mass(
 
     Parameters
     ----------
-    coords : (V, 3) tensor
+    coords : (..., V, 3) tensor
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
     lumped : bool
@@ -226,30 +232,30 @@ def mass(
     """
     area = face_areas(coords, topology)
     if lumped:
-        return _lumped_mass(area, topology, len(coords))
-    return _consistent_mass(area, as_topology(topology, len(coords)))
+        return _lumped_mass(area, topology, coords.shape[-2])
+    return _consistent_mass(area, as_topology(topology, coords.shape[-2]))
 
 
 def _lumped_mass(
     area: torch.Tensor, topology: TopologyLike, nb_vertices: int
 ) -> VertexOperator:
     """Diagonal mass matrix: a third of each triangle to its vertices."""
-    diagonal = area.new_zeros(nb_vertices)
+    diagonal = area.new_zeros(area.shape[:-1] + (nb_vertices,))
     third = area / 3
     for k in range(3):
-        diagonal.index_add_(0, as_faces(topology)[:, k], third)
+        diagonal.index_add_(-1, as_faces(topology)[:, k], third)
     return VertexOperator(diagonal)
 
 
 def _consistent_mass(area: torch.Tensor, topology: Topology) -> VertexOperator:
     """Full mass matrix: `area / 6` on the diagonal, `area / 12` on each
     edge of each triangle."""
-    diagonal = area.new_zeros(topology.nb_vertices)
+    diagonal = area.new_zeros(area.shape[:-1] + (topology.nb_vertices,))
     sixth = area / 6
     for k in range(3):
-        diagonal.index_add_(0, topology.faces[:, k], sixth)
+        diagonal.index_add_(-1, topology.faces[:, k], sixth)
     # each edge is opposite to one corner of the triangle
-    twelfth = sixth.div_(2)[:, None].expand(-1, 3)
+    twelfth = (sixth / 2)[..., None].expand(*sixth.shape, 3)
     weights = _edge_weights(twelfth, topology).to(area.device)
     return VertexOperator(diagonal, weights, topology)
 

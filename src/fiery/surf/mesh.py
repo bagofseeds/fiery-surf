@@ -43,8 +43,13 @@ class Mesh:
     ----------
     coords : (..., V, 3) tensor
         Vertex coordinates. Leading batch dimensions hold meshes that
-        share their faces; not every method accepts them (those that do
-        say so).
+        share their faces: the methods that compute local quantities
+        (geometry, operators, curvatures, measures, differential
+        geometry of maps, spherical harmonics, sampling of volumes)
+        accept them; the iterative algorithms (inflation, spherical
+        maps, geodesics, flattening, diffusion, eigenmodes, decimation,
+        location of points, distances) work on a single mesh (see
+        [`fiery.surf.functional`][fiery.surf.functional]).
     topology : Topology or (F, 3) integer tensor
         Connectivity of the mesh, or its faces (oriented
         counterclockwise seen from outside, as FreeSurfer's). A topology

@@ -55,6 +55,16 @@ which are then shared between calls instead of being computed by each.
   self-intersections (spatial hash and exact tests);
 - [`ico`][fiery.surf.functional.ico]: icospheres.
 
+Batches: the functions that compute local quantities (geometry,
+operators, curvatures, energies, measures between surfaces, the
+differential geometry of maps, spherical harmonics, sampling of volumes)
+take coordinates with leading batch dimensions, `(..., V, 3)`: several
+meshes with the same faces (e.g. the outputs of a network for a batch of
+subjects on a template topology). The iterative algorithms (inflation,
+spherical maps, geodesic distances, flattening, diffusion, eigenmodes,
+decimation, location of points, flows, distances to surfaces) work on one
+mesh at a time.
+
 Memory: no function holds more than a few arrays of the size of the
 vertices or faces at a time. Neighbourhoods are processed one column of
 their table at a time, flows one step at a time, and k-rings in blocks
@@ -63,7 +73,7 @@ of vertices.
 
 from __future__ import annotations
 
-from . import harmonics, spectral, sphere
+from . import flows, harmonics, regularisers, spectral, sphere, volumes
 from .barycentric import (
     Location,
     barycentric_coordinates,
