@@ -48,3 +48,7 @@
 ::: fiery.surf.functional.spectral
     options:
       heading_level: 2
+
+::: fiery.surf.functional.parametrization
+    options:
+      heading_level: 2

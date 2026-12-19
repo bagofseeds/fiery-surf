@@ -28,6 +28,8 @@ which are then shared between calls instead of being computed by each.
 - [`barycentric`][fiery.surf.functional.barycentric]: location of points
   on a mesh (closest point, or radial for spheres), interpolation,
   resampling between meshes, random points on a surface;
+- [`parametrization`][fiery.surf.functional.parametrization]:
+  flattening of disc-like patches (Tutte, harmonic);
 - [`sphere`][fiery.surf.functional.sphere]: spherical coordinates,
   great-circle distances, exponential and logarithmic maps, rotations,
   spherical triangles;
@@ -118,6 +120,7 @@ from .operators import (
     nested_dissection,
     stiffness,
 )
+from .parametrization import flatten_disc
 
 __all__ = [
     "Distortion",
@@ -143,6 +146,7 @@ __all__ = [
     "face_normals",
     "face_to_vertex",
     "flatness",
+    "flatten_disc",
     "flow_drift",
     "gaussian_curvature",
     "geodesic_distance",

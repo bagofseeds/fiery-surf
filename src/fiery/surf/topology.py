@@ -665,6 +665,44 @@ class Topology(_TableModule):
         return len(torch.unique(roots[boundary.reshape(-1)]))
 
     @property
+    def boundary_loops(self) -> list[torch.Tensor]:
+        """
+        Boundary loops, as lists of vertices in the order of the
+        triangles' orientation (the surface is on the left when walking
+        along them, seen from outside), longest first. A vertex where
+        several boundaries meet (not a manifold) ends the loop that
+        reaches it first.
+
+        Returns
+        -------
+        loops : list[(N_i,) int64 tensor]
+        """
+        nv = max(self.nb_vertices, 1)
+        faces = self.faces.cpu()
+        start = faces.reshape(-1)
+        end = faces.roll(-1, 1).reshape(-1)
+        keys = minimum(start, end) * nv + maximum(start, end)
+        counts = self.edge_counts.cpu()
+        edges = self.edges.cpu()
+        index = searchsorted(edges[:, 0] * nv + edges[:, 1], keys)
+        on_boundary = counts[index] == 1
+        successor = dict(
+            zip(start[on_boundary].tolist(), end[on_boundary].tolist())
+        )
+        loops, seen = [], set()
+        for first in sorted(successor):
+            if first in seen:
+                continue
+            loop, vertex = [], first
+            while vertex not in seen and vertex in successor:
+                seen.add(vertex)
+                loop.append(vertex)
+                vertex = successor[vertex]
+            loops.append(torch.tensor(loop, dtype=torch.int64))
+        loops.sort(key=len, reverse=True)
+        return [loop.to(self.faces.device) for loop in loops]
+
+    @property
     def euler_characteristic(self) -> int:
         """`V - E + F`, with `V` the number of vertices that belong to a
         triangle (2 for a sphere, 0 for a torus)."""
