@@ -57,21 +57,52 @@ a topology shared by several meshes is never moved under their feet.
 ## What is in it
 
 - **Connectivity**: edges, 1-ring and k-ring neighbourhoods, neighbour sums,
-  means and smoothing, subdivision, boundary, orientation, connected
+  means and smoothing, subdivision, multi-resolution pyramids (interpolation
+  and restriction between levels), boundary loops, orientation, connected
   components, Euler characteristic, genus.
 - **Geometry**: face and vertex normals, angles, face and vertex areas
   (barycentric or mixed Voronoi), centroid, area normalisation.
 - **Operators**: stiffness (cotangent Laplacian) and mass matrices of linear
   finite elements.
+- **Differential geometry**: tangent frames; Jacobians and metric tensors of
+  the map between two embeddings of a mesh (a surface and its inflated,
+  spherical or flattened version, a chart and its surface); area, angle and
+  length distortion; gradient and divergence; geodesic distances (heat
+  method).
 - **Curvature**: principal, mean and Gaussian curvatures, by quadric fit
   (as FreeSurfer's) or discrete operators.
 - **Inflation and spherical maps**: conformalized mean-curvature flow,
   FreeSurfer-like energy descent, sulcal depth, conformal map onto a sphere.
+- **Sphere ↔ plane projections** (`fiery.surf.projections`): stereographic,
+  Lambert azimuthal equal-area, azimuthal equidistant, gnomonic,
+  orthographic, equirectangular, Mercator, Lambert cylindrical; forward and
+  inverse maps, their Jacobians, metric tensors, area elements and scale
+  factors. Spherical coordinates, exponential and logarithmic maps,
+  great-circle distances.
+- **Flattening** of disc-like patches (Tutte, harmonic).
+- **Points on surfaces**: location (closest point, or radial for spheres),
+  barycentric interpolation, resampling between meshes (as `mri_surf2surf`
+  through spherical registrations), uniform random points.
+- **Spherical harmonics**: real orthonormal basis, analysis (least squares
+  or quadrature) and synthesis on spherical meshes, power spectra,
+  smoothing; **Laplace–Beltrami eigenmodes**, heat diffusion and heat
+  kernel signatures on any surface.
 - **Cortical measures**: thickness, midthickness surface and volume, between
   white and pial surfaces or along a flow between them.
 - **Icospheres**.
 - **I/O** (`fiery.surf.io`): FreeSurfer surfaces and curv files (no extra
   dependency), GIfTI surfaces and overlays, MGH/MGZ overlays (nibabel).
+
+The distortion of any map between embeddings is one call, e.g. after an
+inflation:
+
+```python
+inflated, sulc = white.inflate()
+d = white.distortion(inflated)        # per triangle: singular values,
+                                      # area ratio, conformal, isometric
+area = white.face_to_vertex(d.area)   # per vertex
+g = white.metric_tensors(inflated)    # (F, 2, 2) pulled-back metric
+```
 
 ## Compatibility
 

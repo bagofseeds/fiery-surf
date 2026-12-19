@@ -147,3 +147,65 @@ def test_read_write(tmp_path) -> None:
         back = fs.Mesh.read(tmp_path / name)
         assert torch.equal(back.coords, mesh.coords)
         assert torch.equal(back.faces, mesh.faces)
+
+
+def test_geometry_methods_match_functions() -> None:
+    mesh = _sphere(3)
+    inflated = mesh.with_coords(mesh.coords * 2)
+    x, t = mesh.coords, mesh.topology
+    assert torch.equal(mesh.jacobians(inflated), F.jacobians(x, 2 * x, t))
+    assert torch.allclose(
+        mesh.metric_tensors(inflated),
+        4 * torch.eye(2, dtype=F64).expand(t.nb_faces, 2, 2),
+    )
+    distortion = mesh.distortion(inflated)
+    area = mesh.face_to_vertex(distortion.area)
+    assert torch.allclose(area, torch.full((642,), 4.0, dtype=F64))
+    assert torch.equal(mesh.face_frames(), F.face_frames(x, t))
+    values = x[:, 0]
+    assert torch.equal(mesh.gradient(values), F.gradient(values, x, t))
+    assert torch.equal(
+        mesh.vertex_to_face(values), F.vertex_to_face(values, t)
+    )
+    field = mesh.gradient(values)
+    assert torch.equal(mesh.divergence(field), F.divergence(field, x, t))
+    distance = mesh.geodesic_distance(torch.tensor([0]), solver="cg")
+    assert float(distance[0]) == pytest.approx(0, abs=1e-6)
+    assert mesh.diffuse(values, 0.01, solver="cg").shape == values.shape
+    modes = mesh.laplacian_eigenmodes(4, method="dense")
+    assert modes.vectors.shape == (642, 4)
+
+
+def test_points_projections_and_harmonics() -> None:
+    from fiery.surf import projections
+
+    mesh = _sphere(3)
+    fine = _sphere(4)
+    values = mesh.coords @ torch.tensor([1.0, -1.0, 2.0], dtype=F64)
+    resampled = mesh.resample(values, fine, "radial")
+    expected = fine.coords @ torch.tensor([1.0, -1.0, 2.0], dtype=F64)
+    assert float((resampled - expected).abs().max()) < 0.05
+    faces, bary = mesh.sample_points(10)
+    points = mesh.interpolate(mesh.coords, faces, bary)
+    location = mesh.locate(points)
+    assert torch.allclose(
+        location.distance, torch.zeros(10, dtype=F64), atol=1e-12
+    )
+    uv = mesh.project(projections.LambertAzimuthal(center=mesh.coords[0]))
+    assert uv.shape == (642, 2)
+    coefficients = mesh.sh_analysis(values, 2)
+    assert torch.allclose(
+        mesh.spherical_harmonics(2) @ coefficients, values, atol=1e-10
+    )
+    cap = fs.Mesh(*_cap_tensors())
+    flat = cap.flatten("uniform", solver="cg")
+    assert bool((cap.distortion(flat).area > 0).all())
+
+
+def _cap_tensors() -> tuple[torch.Tensor, torch.Tensor]:
+    x, f = F.icosphere(2, F64)
+    faces = f[(x[f][..., 2] > -0.3).all(-1)]
+    used = torch.unique(faces)
+    remap = torch.full((len(x),), -1, dtype=torch.long)
+    remap[used] = torch.arange(len(used))
+    return x[used], remap[faces]

@@ -30,6 +30,7 @@ from .topology import Topology, TopologyLike, as_topology
 if TYPE_CHECKING:
     from .functional.operators import VertexOperator
     from .io import PathLike
+    from .projections import Projection
 
 __all__ = ["Mesh", "stack"]
 
@@ -542,6 +543,357 @@ class Mesh:
         flatness : () tensor
         """
         return F.flatness(self.coords, self.topology)
+
+    # ------------------------------------------------------------------
+    # Maps to other embeddings: Jacobians, metrics, distortion
+    # ------------------------------------------------------------------
+
+    def face_frames(self) -> torch.Tensor:
+        """
+        Orthonormal tangent frame of each triangle (see
+        [`face_frames`][fiery.surf.functional.differential.face_frames]).
+        Batched.
+
+        Returns
+        -------
+        frames : (..., F, 3, 2) tensor
+        """
+        return F.face_frames(self.coords, self.topology)
+
+    def jacobians(
+        self, target: Mesh | torch.Tensor, frame: str = "local"
+    ) -> torch.Tensor:
+        """
+        Jacobian, on each triangle, of the piecewise-linear map from this
+        mesh to another embedding of it: its inflated, spherical or
+        flattened version, or another surface of the same topology (see
+        [`jacobians`][fiery.surf.functional.differential.jacobians]).
+
+        Parameters
+        ----------
+        target : Mesh or (..., V, 2 or 3) tensor
+        frame : {'local', 'ambient'}
+
+        Returns
+        -------
+        jacobians : (..., F, Dt, 2) or (..., F, Dt, 3) tensor
+        """
+        return F.jacobians(
+            self.coords, self._coords_of(target), self.topology, frame
+        )
+
+    def metric_tensors(self, target: Mesh | torch.Tensor) -> torch.Tensor:
+        """
+        Metric of another embedding pulled back onto this mesh, on each
+        triangle (see
+        [`metric_tensors`][fiery.surf.functional.differential.metric_tensors]).
+
+        Returns
+        -------
+        metrics : (..., F, 2, 2) tensor
+        """
+        return F.metric_tensors(
+            self.coords, self._coords_of(target), self.topology
+        )
+
+    def distortion(self, target: Mesh | torch.Tensor) -> F.Distortion:
+        """
+        Area, angle and length distortion of the map from this mesh to
+        another embedding of it, on each triangle (see
+        [`distortion`][fiery.surf.functional.differential.distortion];
+        [`face_to_vertex`][] gives values at the vertices).
+
+        Returns
+        -------
+        distortion : Distortion
+        """
+        return F.distortion(
+            self.coords, self._coords_of(target), self.topology
+        )
+
+    # ------------------------------------------------------------------
+    # Fields
+    # ------------------------------------------------------------------
+
+    def face_to_vertex(self, values: torch.Tensor) -> torch.Tensor:
+        """
+        Area-weighted mean of values on the triangles around each vertex.
+
+        Parameters
+        ----------
+        values : (..., F) or (..., F, C) tensor
+
+        Returns
+        -------
+        values : (..., V) or (..., V, C) tensor
+        """
+        return F.face_to_vertex(values, self.coords, self.topology)
+
+    def vertex_to_face(self, values: torch.Tensor) -> torch.Tensor:
+        """
+        Mean of the values at the vertices of each triangle.
+
+        Parameters
+        ----------
+        values : (..., V) tensor
+
+        Returns
+        -------
+        values : (..., F) tensor
+        """
+        return F.vertex_to_face(values, self.topology)
+
+    def gradient(self, values: torch.Tensor) -> torch.Tensor:
+        """
+        Gradient of a piecewise-linear field on each triangle (see
+        [`gradient`][fiery.surf.functional.differential.gradient]).
+
+        Parameters
+        ----------
+        values : (..., V) tensor
+
+        Returns
+        -------
+        gradient : (..., F, 3) tensor
+        """
+        return F.gradient(values, self.coords, self.topology)
+
+    def divergence(self, field: torch.Tensor) -> torch.Tensor:
+        """
+        Integrated divergence of a field constant on each triangle (see
+        [`divergence`][fiery.surf.functional.differential.divergence]).
+
+        Parameters
+        ----------
+        field : (..., F, 3) tensor
+
+        Returns
+        -------
+        divergence : (..., V) tensor
+        """
+        return F.divergence(field, self.coords, self.topology)
+
+    def geodesic_distance(
+        self, sources: torch.Tensor, **kwargs
+    ) -> torch.Tensor:
+        """
+        Geodesic distance from a set of vertices, by the heat method (see
+        [`geodesic_distance`][fiery.surf.functional.differential.geodesic_distance]).
+
+        Parameters
+        ----------
+        sources : (N,) integer tensor
+
+        Returns
+        -------
+        distance : (V,) tensor
+        """
+        return F.geodesic_distance(
+            self.coords, self.topology, sources, **kwargs
+        )
+
+    def diffuse(
+        self, values: torch.Tensor, time: float, steps: int = 1, **kwargs
+    ) -> torch.Tensor:
+        """
+        Heat diffusion of a field on the surface (see
+        [`diffuse`][fiery.surf.functional.spectral.diffuse]).
+
+        Parameters
+        ----------
+        values : (V,) or (V, C) tensor
+        time : float
+            In squared units of the coordinates.
+        steps : int
+
+        Returns
+        -------
+        values : (V,) or (V, C) tensor
+        """
+        return F.spectral.diffuse(
+            values, self.coords, self.topology, time, steps, **kwargs
+        )
+
+    def laplacian_eigenmodes(
+        self, nb_modes: int, lumped: bool = False, method: str = "auto"
+    ) -> F.spectral.Eigenmodes:
+        """
+        Eigenmodes of the Laplace–Beltrami operator of smallest
+        eigenvalues (see
+        [`laplacian_eigenmodes`][fiery.surf.functional.spectral.laplacian_eigenmodes]).
+
+        Returns
+        -------
+        modes : Eigenmodes
+        """
+        return F.spectral.laplacian_eigenmodes(
+            self.coords, self.topology, nb_modes, lumped, method
+        )
+
+    # ------------------------------------------------------------------
+    # Points of the surface
+    # ------------------------------------------------------------------
+
+    def locate(
+        self, points: torch.Tensor, mode: str = "closest", **kwargs
+    ) -> F.Location:
+        """
+        Point of the mesh that corresponds to each query point: closest
+        point, or (`'radial'`) the intersection with the ray from the
+        origin (see [`locate`][fiery.surf.functional.barycentric.locate]).
+
+        Parameters
+        ----------
+        points : (N, 3) tensor
+        mode : {'closest', 'radial'}
+
+        Returns
+        -------
+        location : Location
+        """
+        return F.locate(points, self.coords, self.topology, mode, **kwargs)
+
+    def interpolate(
+        self,
+        values: torch.Tensor,
+        faces: torch.Tensor,
+        barycentric: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Values of a field at points of the mesh, given by their triangles
+        and barycentric coordinates (see
+        [`interpolate`][fiery.surf.functional.barycentric.interpolate]).
+
+        Parameters
+        ----------
+        values : (V,) or (..., V, C) tensor
+        faces : (N,) integer tensor
+        barycentric : (N, 3) tensor
+
+        Returns
+        -------
+        values : (N,) or (..., N, C) tensor
+        """
+        return F.interpolate(values, self.topology, faces, barycentric)
+
+    def resample(
+        self,
+        values: torch.Tensor,
+        target: Mesh | torch.Tensor,
+        mode: str = "closest",
+    ) -> torch.Tensor:
+        """
+        Values of a field of this mesh at the vertices of another mesh,
+        or at points (see
+        [`resample`][fiery.surf.functional.barycentric.resample]). Between
+        the spherical registrations of two subjects, use `mode='radial'`.
+
+        Parameters
+        ----------
+        values : (V,) or (V, C) tensor
+        target : Mesh or (N, 3) tensor
+        mode : {'closest', 'radial'}
+
+        Returns
+        -------
+        values : (N,) or (N, C) tensor
+        """
+        points = target.coords if isinstance(target, Mesh) else target
+        return F.resample(values, self.coords, self.topology, points, mode)
+
+    def sample_points(
+        self, nb_points: int, generator: torch.Generator | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """
+        Random points uniformly distributed on the surface (see
+        [`sample_points`][fiery.surf.functional.barycentric.sample_points]).
+
+        Returns
+        -------
+        faces : (N,) int64 tensor
+        barycentric : (N, 3) tensor
+        """
+        return F.sample_points(
+            self.coords, self.topology, nb_points, generator
+        )
+
+    # ------------------------------------------------------------------
+    # Planar maps and spherical harmonics
+    # ------------------------------------------------------------------
+
+    def project(self, projection: Projection) -> torch.Tensor:
+        """
+        Plane coordinates of the vertices of a spherical mesh by a map
+        projection (see [`projections`][fiery.surf.projections]); its
+        distortion as a piecewise-linear map is `self.distortion(uv)`.
+
+        Parameters
+        ----------
+        projection : Projection
+
+        Returns
+        -------
+        uv : (..., V, 2) tensor
+        """
+        return projection.forward(self.coords)
+
+    def flatten(self, weights: str = "cotangent", **kwargs) -> torch.Tensor:
+        """
+        Plane coordinates of the vertices of a patch with the topology
+        of a disc (see
+        [`flatten_disc`][fiery.surf.functional.parametrization.flatten_disc]).
+
+        Parameters
+        ----------
+        weights : {'cotangent', 'uniform'}
+
+        Returns
+        -------
+        uv : (V, 2) tensor
+        """
+        return F.flatten_disc(self.coords, self.topology, weights, **kwargs)
+
+    def spherical_harmonics(self, degree: int) -> torch.Tensor:
+        """
+        Real spherical harmonics at the vertices of a spherical mesh
+        (centred on 0; see
+        [`spherical_harmonics`][fiery.surf.functional.harmonics.spherical_harmonics]).
+
+        Returns
+        -------
+        basis : (..., V, (L + 1)²) tensor
+        """
+        return F.harmonics.spherical_harmonics(self.coords, degree)
+
+    def sh_analysis(
+        self,
+        values: torch.Tensor,
+        degree: int,
+        method: str = "lstsq",
+        regularization: float = 0.0,
+    ) -> torch.Tensor:
+        """
+        Spherical-harmonic coefficients of a field at the vertices of a
+        spherical mesh (centred on 0; see
+        [`sh_analysis`][fiery.surf.functional.harmonics.sh_analysis]).
+        With the coordinates of the surface it maps as values (e.g.
+        `sphere.sh_analysis(white.coords, 20)`), a description of the
+        shape of that surface (SPHARM).
+
+        Parameters
+        ----------
+        values : (V,) or (V, C) tensor
+        degree : int
+        method : {'lstsq', 'quadrature'}
+        regularization : float
+
+        Returns
+        -------
+        coefficients : ((L + 1)²,) or ((L + 1)², C) tensor
+        """
+        return F.harmonics.sh_analysis(
+            values, self.coords, self.topology, degree, method, regularization
+        )
 
     # ------------------------------------------------------------------
     # Measures between two surfaces of the same topology
