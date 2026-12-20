@@ -51,6 +51,7 @@ from typing import NamedTuple, Sequence
 
 import torch
 
+from .._compat import floor_divide
 from .._linalg import dot
 from ..topology import TopologyLike, as_topology
 from .differential import _basis_gradients
@@ -102,23 +103,23 @@ class BlockMatrix(NamedTuple):
         own = self.rows == self.cols
         return out.index_add_(0, self.rows[own], self.blocks[own])
 
-    def to_sparse(
-        self, layout: torch.layout = torch.sparse_csr
-    ) -> torch.Tensor:
+    def to_sparse(self, layout: str = "csr") -> torch.Tensor:
         """
         The `(3V, 3V)` matrix (entry `(3a + i, 3b + j)` is component `(i,
         j)` of block `(a, b)`), to apply with `matrix @ v.reshape(-1, 1)`.
 
         Parameters
         ----------
-        layout : torch.layout
-            `torch.sparse_csr` (fast products on the CPU) or
-            `torch.sparse_coo`.
+        layout : {'csr', 'coo'}
+            CSR (fast products on the CPU; COO with versions of torch
+            that do not have CSR tensors) or COO.
 
         Returns
         -------
         matrix : (3V, 3V) sparse tensor
         """
+        if layout not in ("csr", "coo"):
+            raise ValueError(f"Unknown layout {layout!r} (csr or coo)")
         k = torch.arange(3, device=self.rows.device)
         rows = (3 * self.rows[:, None, None] + k[:, None]).expand(-1, 3, 3)
         cols = (3 * self.cols[:, None, None] + k[None, :]).expand(-1, 3, 3)
@@ -130,7 +131,7 @@ class BlockMatrix(NamedTuple):
                 self.blocks.reshape(-1),
                 (size, size),
             ).coalesce()
-            if layout == torch.sparse_coo:
+            if layout == "coo" or not hasattr(matrix, "to_sparse_csr"):
                 return matrix
             return matrix.to_sparse_csr()
 
@@ -325,7 +326,7 @@ class FlowRegulariser:
         keys, inverse = torch.unique(rows * nv + cols, return_inverse=True)
         summed = block.new_zeros(len(keys), 3, 3)
         summed.index_add_(0, inverse, block)
-        rows, cols = keys // nv, keys % nv
+        rows, cols = floor_divide(keys, nv), keys % nv
         eye = torch.eye(3, dtype=n.dtype, device=n.device)
         tangent = eye - n[:, :, None] * n[:, None, :]
         summed = tangent[rows] @ summed @ tangent[cols]

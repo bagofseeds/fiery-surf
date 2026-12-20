@@ -220,11 +220,14 @@ def test_flow_regulariser_blocks():
             torch.randn(coords.shape, generator=g, dtype=torch.float64)
         )
         expected = reg(x)
-        for layout in (torch.sparse_csr, torch.sparse_coo):
+        for layout in ("csr", "coo"):
             sparse = matrix.to_sparse(layout)
-            got = (sparse @ x.reshape(-1, 1)).reshape(-1, 3)
-            assert torch.allclose(got, expected, atol=1e-12)
-        dense = matrix.to_sparse(torch.sparse_coo).to_dense()
+            if sparse.layout == torch.sparse_coo:
+                got = torch.sparse.mm(sparse, x.reshape(-1, 1))
+            else:
+                got = sparse @ x.reshape(-1, 1)
+            assert torch.allclose(got.reshape(-1, 3), expected, atol=1e-12)
+        dense = matrix.to_sparse("coo").to_dense()
         assert torch.allclose(dense, dense.T, atol=1e-12)
         assert torch.allclose(
             matrix.diagonal(), reg.block_diagonal(), atol=1e-12

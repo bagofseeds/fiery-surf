@@ -30,6 +30,7 @@ from typing import Iterator
 
 import torch
 
+from .._compat import amin
 from ..topology import MeshMap, Topology, subdivide
 from .barycentric import Location, interpolate
 
@@ -220,7 +221,7 @@ class IcosphereLocator:
         shape = points.shape[:-1]
         p = points.reshape(-1, 3).to(self.vertices)
         # level 0: the cone of each of the 20 triangles
-        score = torch.einsum("fej,nj->nfe", self._edges[0], p).amin(-1)
+        score = amin(torch.einsum("fej,nj->nfe", self._edges[0], p), -1)
         face = score.argmax(-1)
         # child of t beyond corner a, b, c, or the central one
         child = torch.tensor([0, 3, 1, 2], device=p.device)
@@ -228,7 +229,7 @@ class IcosphereLocator:
             nb_coarse = len(self._edges[level])
             side = (self._edges[level][face] * p[:, None]).sum(-1)
             low, corner = side.min(-1)
-            which = torch.where(low < 0, corner, 3)
+            which = torch.where(low < 0, corner, torch.full_like(corner, 3))
             rank = child[which]  # 0: corner a (row t), k: row F + 3t + k - 1
             face = torch.where(
                 rank == 0, face, nb_coarse + 3 * face + rank - 1
