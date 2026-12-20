@@ -1449,10 +1449,13 @@ def subdivide(topology: Topology) -> tuple[Topology, MeshMap]:
     """
     Split each triangle in four at the midpoints of its edges.
 
-    The fine vertices are the coarse ones followed by one per edge, in
-    the order of [`Topology.edges`][]. Triangle `(a, b, c)` becomes
-    `(a, ab, ca)`, `(b, bc, ab)`, `(c, ca, bc)` and `(ab, bc, ca)`
-    (orientation kept).
+    Vertices and triangles are in the order of FreeSurfer's icospheres
+    (see [`icosphere`][fiery.surf.functional.ico.icosphere]). The fine
+    vertices are the coarse ones, followed by one per edge, in the order
+    in which the triangles first have them (`ca`, `bc`, `ab` for a
+    triangle `(a, b, c)`). The fine triangles are `(a, ab, ca)` for each
+    triangle, then `(ca, bc, c)`, `(ab, bc, ca)` and `(ab, b, bc)` for
+    each triangle (orientation kept).
 
     Parameters
     ----------
@@ -1467,24 +1470,29 @@ def subdivide(topology: Topology) -> tuple[Topology, MeshMap]:
     """
     device = topology.faces.device
     faces = topology.faces.to(_index_device(device))
-    edges = topology.edges.to(faces.device)
     nv = topology.nb_vertices
-    # index of the edge (i, j) by its key i * nv + j (i < j)
-    keys = edges[:, 0] * nv + edges[:, 1]
-
-    def midpoint(i: torch.Tensor, j: torch.Tensor) -> torch.Tensor:
-        key = minimum(i, j) * nv + maximum(i, j)
-        return searchsorted(keys, key) + nv
+    # the edges of the triangles, as keys i * nv + j (i < j)
+    i = faces[:, [2, 1, 0]].reshape(-1)
+    j = faces[:, [0, 2, 1]].reshape(-1)
+    keys = minimum(i, j) * nv + maximum(i, j)
+    unique, index = torch.unique(keys, return_inverse=True)
+    # number the edges by their first appearance
+    count = len(keys)
+    order = torch.arange(count, device=faces.device)
+    order = (index * count + order).sort()[0]
+    start = torch.ones_like(order, dtype=torch.bool)
+    start[1:] = order[1:] // count != order[:-1] // count
+    order = (order[start] % count).argsort()
+    rank = torch.empty_like(order)
+    rank[order] = torch.arange(len(order), device=order.device)
+    unique = unique[order]
+    edges = torch.stack([unique // nv, unique % nv], -1)
 
     a, b, c = faces.unbind(-1)
-    ab, bc, ca = midpoint(a, b), midpoint(b, c), midpoint(c, a)
+    ca, bc, ab = (rank[index] + nv).reshape(-1, 3).unbind(-1)
+    children = torch.stack([ca, bc, c, ab, bc, ca, ab, b, bc], -1)
     fine_faces = torch.cat(
-        [
-            torch.stack([a, ab, ca], -1),
-            torch.stack([b, bc, ab], -1),
-            torch.stack([c, ca, bc], -1),
-            torch.stack([ab, bc, ca], -1),
-        ]
+        [torch.stack([a, ab, ca], -1), children.reshape(-1, 3)]
     )
     fine = Topology(fine_faces.to(device), nv + len(edges))
     return fine, MeshMap.midpoints(edges.to(device), nv)

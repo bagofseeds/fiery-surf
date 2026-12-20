@@ -4,6 +4,8 @@ Tests of mesh connectivity (`fiery.surf.topology`, `ico`) and normals.
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 import torch
 
@@ -103,7 +105,15 @@ def test_subdivide_map() -> None:
     _, faces = icosphere(1)
     coarse = Topology(faces)
     fine, link = subdivide(coarse)
-    nv, edges = coarse.nb_vertices, coarse.edges
+    nv = coarse.nb_vertices
+    # one vertex per edge, in the order in which the triangles have them
+    edges = []
+    for a, b, c in faces.tolist():
+        for edge in ((c, a), (b, c), (a, b)):
+            if sorted(edge) not in edges:
+                edges.append(sorted(edge))
+    edges = torch.tensor(edges)
+    assert len(edges) == len(coarse.edges)
     assert fine.nb_vertices == nv + len(edges)
     x = torch.randn(nv, 3, dtype=torch.float64)
     up = link.upsample(x)
@@ -122,6 +132,28 @@ def test_subdivide_map() -> None:
     assert torch.equal(unpooled[:nv], x)
     assert torch.equal(unpooled[nv:], x[edges].max(1).values)
     assert torch.equal(link.unpool(x, "min")[nv:], x[edges].min(1).values)
+
+
+@pytest.mark.parametrize(
+    "level, digest", [(5, "190a5f3f846d2a64"), (6, "aedeee238a28dc7f")]
+)
+def test_icosphere_is_that_of_freesurfer(level: int, digest: str) -> None:
+    """Triangles of `?h.sphere.reg` of fsaverage5 and fsaverage6 (hash of
+    the array that nibabel reads), and their first vertices. (Level 7 is
+    fsaverage's: checked against TemplateFlow's `tpl-fsaverage` sphere.)"""
+    vertices, faces = icosphere(level, torch.float64)
+    data = faces.numpy().astype("<i4").tobytes()
+    assert hashlib.sha256(data).hexdigest().startswith(digest)
+    expected = torch.tensor(
+        [
+            [0, 0, 1],
+            [0.2764, -0.8507, 0.4472],
+            [0.8944, 0, 0.4472],
+            [0.2764, 0.8507, 0.4472],
+        ],
+        dtype=torch.float64,
+    )
+    assert torch.allclose(vertices[:4], expected, atol=1e-4, rtol=0)
 
 
 def test_mesh_map_from_pairs() -> None:
