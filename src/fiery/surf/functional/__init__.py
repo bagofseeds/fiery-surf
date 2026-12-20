@@ -36,6 +36,10 @@ which are then shared between calls instead of being computed by each.
 - [`harmonics`][fiery.surf.functional.harmonics]: real spherical
   harmonics, analysis and synthesis of fields on spherical meshes,
   rotations, power spectra, smoothing;
+- [`latlon`][fiery.surf.functional.latlon]: latitude–longitude grids
+  of the sphere (Gauss–Legendre or equiangular): quadrature, frames,
+  interpolation across the poles, finite-difference gradients,
+  resampling to and from spherical meshes;
 - [`unfolding`][fiery.surf.functional.unfolding]: spherical maps with
   low distortion (symmetric Dirichlet energy), as `mris_sphere`;
 - [`spectral`][fiery.surf.functional.spectral]: Laplace–Beltrami
@@ -83,7 +87,15 @@ of vertices.
 
 from __future__ import annotations
 
-from . import flows, harmonics, regularisers, spectral, sphere, volumes
+from . import (
+    flows,
+    harmonics,
+    latlon,
+    regularisers,
+    spectral,
+    sphere,
+    volumes,
+)
 from .barycentric import (
     Location,
     barycentric_coordinates,
@@ -230,6 +242,7 @@ __all__ = [
     "intrinsic_stiffness",
     "iter_icospheres",
     "jacobians",
+    "latlon",
     "locate",
     "mass",
     "mean_curvature",
