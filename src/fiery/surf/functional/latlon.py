@@ -96,7 +96,7 @@ def latlon_grid(
     if kind == "gauss":
         z, wz = gauss_legendre(nb_lat)
         # nodes increase in z: flip to have θ increase
-        theta = torch.flip(torch.arccos(z), (0,))
+        theta = torch.flip(torch.acos(z), (0,))
         wz = torch.flip(wz, (0,))
     elif kind == "equiangular":
         i = torch.arange(nb_lat, dtype=torch.float64)
