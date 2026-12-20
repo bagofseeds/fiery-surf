@@ -7,6 +7,12 @@ are those of level `L - 1` followed by the midpoints of its edges (see
 [`subdivide`][fiery.surf.topology.subdivide]). Triangles are
 oriented counterclockwise seen from outside (outward normals in a
 right-handed system).
+
+Levels 5, 6 and 7 are the spheres of FreeSurfer's `fsaverage5`,
+`fsaverage6` and `fsaverage`: same vertices and same triangles, in the
+same order (fields on those meshes can be used as they are). This is not
+so for `fsaverage3` and `fsaverage4`, which start from another
+icosahedron.
 """
 
 from __future__ import annotations
@@ -33,21 +39,22 @@ def icosahedron(
     vertices : (12, 3) tensor
     faces : (20, 3) int64 tensor
     """
-    t = (1 + math.sqrt(5)) / 2
-    vertices = torch.tensor(
-        [
-            [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0],
-            [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t],
-            [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1],
-        ],
-        dtype=torch.float64,
-    )  # fmt: skip
+    # two poles, and two rings of five vertices (FreeSurfer's order)
+    longitude = torch.tensor(
+        [-2, 0, 2, 4, -4, -3, -1, 1, 3, 5], dtype=torch.float64
+    )
+    longitude = longitude * (math.pi / 5)
+    vertices = torch.zeros(12, 3, dtype=torch.float64)
+    vertices[1:11, 0] = 2 * longitude.cos()
+    vertices[1:11, 1] = 2 * longitude.sin()
+    vertices[1:6, 2], vertices[6:11, 2] = 1, -1
+    vertices[0, 2], vertices[11, 2] = 1, -1
     faces = torch.tensor(
         [
-            [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
-            [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-            [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
-            [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+            [0, 3, 4], [0, 4, 5], [0, 5, 1], [0, 1, 2], [0, 2, 3],
+            [3, 2, 8], [3, 8, 9], [3, 9, 4], [4, 9, 10], [4, 10, 5],
+            [5, 10, 6], [5, 6, 1], [1, 6, 7], [1, 7, 2], [2, 7, 8],
+            [8, 11, 9], [9, 11, 10], [10, 11, 6], [6, 11, 7], [7, 11, 8],
         ],
         dtype=torch.int64,
     )  # fmt: skip
