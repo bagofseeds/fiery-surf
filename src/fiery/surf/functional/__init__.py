@@ -145,7 +145,7 @@ from .geometry import (
     vertex_areas,
     vertex_normals,
 )
-from .ico import icosahedron, icosphere, iter_icospheres
+from .ico import IcosphereLocator, icosahedron, icosphere, iter_icospheres
 from .inflation import (
     Inflated,
     edge_lengths,
@@ -192,6 +192,7 @@ __all__ = [
     "Clusters",
     "Decimation",
     "Distortion",
+    "IcosphereLocator",
     "FLOW_OUTPUTS",
     "FlowMeasures",
     "Inflated",
