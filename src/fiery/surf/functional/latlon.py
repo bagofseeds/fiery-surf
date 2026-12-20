@@ -42,6 +42,7 @@ import math
 
 import torch
 
+from .._compat import searchsorted
 from ..topology import TopologyLike
 from .barycentric import resample
 from .harmonics import gauss_legendre
@@ -293,7 +294,7 @@ def latlon_sample(
     q_phi = torch.atan2(y, x) % (2 * math.pi)
 
     # rows: first node at or below the query
-    row = torch.searchsorted(ext_theta.detach(), q_theta.detach()) - 1
+    row = searchsorted(ext_theta.detach(), q_theta.detach()) - 1
     row = row.clamp(pad - 1, nb_lat + pad - 1)
     # columns: uniform
     u = q_phi * (nb_lon / (2 * math.pi))

@@ -28,6 +28,14 @@ def test_searchsorted_fallback(old_torch: None) -> None:
     query = torch.randint(-5, 1005, (500,))
     reference = [int((keys < q).sum()) for q in query.tolist()]
     assert _compat.searchsorted(keys, query).tolist() == reference
+    # floating point (rows of a grid), with queries on the keys
+    keys = torch.sort(torch.rand(50, dtype=torch.float64)).values
+    query = torch.cat([torch.rand(200, dtype=torch.float64), keys[::7]])
+    reference = [int((keys < q).sum()) for q in query.tolist()]
+    assert (
+        _compat.searchsorted(keys, query.reshape(-1, 1)).reshape(-1).tolist()
+        == reference
+    )
 
 
 def test_elementwise_fallbacks(old_torch: None) -> None:
