@@ -129,16 +129,27 @@ def searchsorted(
 ) -> torch.Tensor:
     """
     Index of the first key `>= query` (`torch.searchsorted` with
-    `right=False`, torch ≥ 1.6), for 1D integer tensors.
+    `right=False`, torch ≥ 1.6), for 1D tensors of keys.
 
-    The fallback sorts keys and queries together, with each query placed
-    before the keys equal to it: the number of keys before a query is its
-    position in the merged order minus the number of queries before it.
+    For integers, the fallback sorts keys and queries together, with each
+    query placed before the keys equal to it: the number of keys before a
+    query is its position in the merged order minus the number of queries
+    before it. For floating-point values, it counts the keys below each
+    query, by blocks of queries (for short lists of keys, such as the
+    rows of a grid).
     """
     if HAS["searchsorted"]:
         return torch.searchsorted(sorted_keys, query)
     keys = sorted_keys.reshape(-1)
     shape, query = query.shape, query.reshape(-1)
+    if keys.is_floating_point() or query.is_floating_point():
+        block = max(1, 2**22 // max(len(keys), 1))
+        counts = [
+            (keys[None, :] < query[i : i + block, None]).sum(-1)
+            for i in range(0, len(query), block)
+        ]
+        out = torch.cat(counts) if counts else query.new_zeros(0).long()
+        return out.reshape(shape)
     merged = torch.cat([keys * 2 + 1, query * 2])
     order = torch.argsort(merged)
     position = torch.empty_like(order)

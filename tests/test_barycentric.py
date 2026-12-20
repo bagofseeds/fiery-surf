@@ -96,3 +96,29 @@ def test_sample_points_is_uniform() -> None:
     assert float((bary[:, 0] > 0.5).double().mean()) == pytest.approx(
         0.25, abs=0.01
     )
+
+
+def test_icosphere_locator():
+    from fiery.surf.functional import IcosphereLocator
+
+    locator = IcosphereLocator(4, torch.float64)
+    g = torch.Generator().manual_seed(0)
+    points = torch.randn(3000, 3, generator=g, dtype=torch.float64)
+    found = locator.locate(points)
+    # the same triangles as a search of the mesh
+    ref = B.locate(points, locator.vertices, locator.topology, "radial")
+    assert (found.faces == ref.faces).all()
+    assert torch.allclose(found.barycentric, ref.barycentric, atol=1e-10)
+    # the located points are on the rays of the queries
+    unit = points / points.norm(dim=-1, keepdim=True)
+    located = found.points / found.points.norm(dim=-1, keepdim=True)
+    assert (located - unit).norm(dim=-1).max() < 1e-12
+    # vertices are found where they are; values are interpolated
+    at_vertices = locator.locate(locator.vertices * 3)
+    assert (at_vertices.points - locator.vertices).abs().max() < 1e-12
+    values = locator.vertices[:, 2] ** 2
+    assert torch.allclose(
+        locator.interpolate(values, locator.vertices), values, atol=1e-12
+    )
+    vectors = locator.interpolate(locator.vertices, points)
+    assert torch.allclose(vectors, found.points, atol=1e-12)
