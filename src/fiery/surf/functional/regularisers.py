@@ -46,7 +46,8 @@ References
 
 from __future__ import annotations
 
-from typing import Sequence
+import warnings
+from typing import NamedTuple, Sequence
 
 import torch
 
@@ -55,7 +56,7 @@ from ..topology import TopologyLike, as_topology
 from .differential import _basis_gradients
 from .geometry import face_areas, face_normals, vertex_areas, vertex_normals
 
-__all__ = ["FlowRegulariser", "project_tangent"]
+__all__ = ["BlockMatrix", "FlowRegulariser", "project_tangent"]
 
 
 def project_tangent(
@@ -75,6 +76,63 @@ def project_tangent(
     field : (..., V, 3) tensor
     """
     return field - dot(field, normals)[..., None] * normals
+
+
+class BlockMatrix(NamedTuple):
+    """
+    A sparse matrix of `3 × 3` blocks (operators on fields of 3-vectors
+    at the vertices), with one block per pair of vertices that share a
+    triangle (and per vertex), sorted by row then column.
+    """
+
+    rows: torch.Tensor
+    """`(B,)` vertex of the row of each block."""
+
+    cols: torch.Tensor
+    """`(B,)` vertex of its column."""
+
+    blocks: torch.Tensor
+    """`(B, 3, 3)` the blocks."""
+
+    nb_vertices: int
+
+    def diagonal(self) -> torch.Tensor:
+        """`(V, 3, 3)` diagonal blocks."""
+        out = self.blocks.new_zeros(self.nb_vertices, 3, 3)
+        own = self.rows == self.cols
+        return out.index_add_(0, self.rows[own], self.blocks[own])
+
+    def to_sparse(
+        self, layout: torch.layout = torch.sparse_csr
+    ) -> torch.Tensor:
+        """
+        The `(3V, 3V)` matrix (entry `(3a + i, 3b + j)` is component `(i,
+        j)` of block `(a, b)`), to apply with `matrix @ v.reshape(-1, 1)`.
+
+        Parameters
+        ----------
+        layout : torch.layout
+            `torch.sparse_csr` (fast products on the CPU) or
+            `torch.sparse_coo`.
+
+        Returns
+        -------
+        matrix : (3V, 3V) sparse tensor
+        """
+        k = torch.arange(3, device=self.rows.device)
+        rows = (3 * self.rows[:, None, None] + k[:, None]).expand(-1, 3, 3)
+        cols = (3 * self.cols[:, None, None] + k[None, :]).expand(-1, 3, 3)
+        size = 3 * self.nb_vertices
+        with warnings.catch_warnings():  # "invariant checks", "beta"
+            warnings.simplefilter("ignore", UserWarning)
+            matrix = torch.sparse_coo_tensor(
+                torch.stack([rows.reshape(-1), cols.reshape(-1)]),
+                self.blocks.reshape(-1),
+                (size, size),
+            ).coalesce()
+            if layout == torch.sparse_coo:
+                return matrix
+            return matrix.to_sparse_csr()
 
 
 class FlowRegulariser:
@@ -210,6 +268,68 @@ class FlowRegulariser:
         """
         v = self.project(field)
         return 0.5 * (v * self(v)).sum()
+
+    def blocks(self, normals: torch.Tensor | None = None) -> BlockMatrix:
+        """
+        The operator as a sparse matrix of `3 × 3` blocks, without its
+        bending term (which is `L1 M⁻¹ L1`, a product of such matrices:
+        see the [module][fiery.surf.functional.regularisers]), for fast
+        repeated products and for solvers (exact diagonal blocks).
+
+        On each triangle, with `g_c` the gradient of the hat function of
+        corner `c`, `P` the projection on its plane and `A` its area,
+        the block that couples corners `c` and `d` is
+
+        `A [(λ1 + μ) (g_c · g_d) P + μ g_d g_cᵀ + λ g_c g_dᵀ]`
+
+        and the absolute term adds `λ0 m_a I` to the diagonal (lumped
+        mass). Each block `(a, b)` is then projected on the tangent
+        planes: `P_a B P_b`, so that the matrix maps fields to tangent
+        fields and ignores normal components, as the operator does.
+
+        Parameters
+        ----------
+        normals : (V, 3) tensor, optional
+            Unit normals of the tangent planes (default: the vertex
+            normals of the surface; on a sphere, its points can be given
+            instead).
+
+        Returns
+        -------
+        matrix : BlockMatrix
+        """
+        n = self.normals if normals is None else normals
+        nv = len(self.coords)
+        g = self.basis  # (F, 3 corners, 3)
+        area = self.area[:, None, None, None, None]
+        dots = (g[:, :, None, :] * g[:, None, :, :]).sum(-1)  # (F, c, d)
+        proj = self.projector[:, None, None]  # (F, 1, 1, 3, 3)
+        outer = g[:, :, None, :, None] * g[:, None, :, None, :]  # g_c g_dᵀ
+        block = (self.membrane + self.mu) * dots[..., None, None] * proj
+        if self.mu:
+            block = block + self.mu * outer.transpose(-1, -2)
+        if self.lam:
+            block = block + self.lam * outer
+        block = block * area  # (F, c, d, 3, 3)
+        faces = self.faces
+        rows = faces[:, :, None].expand(-1, 3, 3).reshape(-1)
+        cols = faces[:, None, :].expand(-1, 3, 3).reshape(-1)
+        block = block.reshape(-1, 3, 3)
+        # the diagonal (absolute term), then sum the blocks of each pair
+        own = torch.arange(nv, device=faces.device)
+        eye = torch.eye(3, dtype=block.dtype, device=block.device)
+        mass = (self.absolute * self.mass)[:, None, None] * eye
+        rows = torch.cat([rows, own])
+        cols = torch.cat([cols, own])
+        block = torch.cat([block, mass])
+        keys, inverse = torch.unique(rows * nv + cols, return_inverse=True)
+        summed = block.new_zeros(len(keys), 3, 3)
+        summed.index_add_(0, inverse, block)
+        rows, cols = keys // nv, keys % nv
+        eye = torch.eye(3, dtype=n.dtype, device=n.device)
+        tangent = eye - n[:, :, None] * n[:, None, :]
+        summed = tangent[rows] @ summed @ tangent[cols]
+        return BlockMatrix(rows, cols, summed, nv)
 
     def block_diagonal(self) -> torch.Tensor:
         """

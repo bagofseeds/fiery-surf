@@ -197,3 +197,35 @@ def test_pull_gradient_and_logarithm() -> None:
     velocity = Fl.velocity_from_displacement(phi, sphere)
     assert torch.allclose(velocity, small, atol=0.01)
     assert math.isfinite(float(velocity.sum()))
+
+
+def test_flow_regulariser_blocks():
+    from fiery.surf import Topology
+    from fiery.surf.functional import icosphere
+    from fiery.surf.functional.regularisers import FlowRegulariser
+
+    coords, faces = icosphere(2, torch.float64)
+    topology = Topology(faces, len(coords))
+    g = torch.Generator().manual_seed(0)
+    for weights in (
+        dict(absolute=0.3),
+        dict(membrane=2.0),
+        dict(lame=(0.7, 0.0)),
+        dict(lame=(0.0, 1.3)),
+        dict(absolute=0.1, membrane=1.0, lame=(0.5, 0.2)),
+    ):
+        reg = FlowRegulariser(coords, topology, **weights)
+        matrix = reg.blocks()
+        x = reg.project(
+            torch.randn(coords.shape, generator=g, dtype=torch.float64)
+        )
+        expected = reg(x)
+        for layout in (torch.sparse_csr, torch.sparse_coo):
+            sparse = matrix.to_sparse(layout)
+            got = (sparse @ x.reshape(-1, 1)).reshape(-1, 3)
+            assert torch.allclose(got, expected, atol=1e-12)
+        dense = matrix.to_sparse(torch.sparse_coo).to_dense()
+        assert torch.allclose(dense, dense.T, atol=1e-12)
+        assert torch.allclose(
+            matrix.diagonal(), reg.block_diagonal(), atol=1e-12
+        )
