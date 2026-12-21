@@ -122,3 +122,52 @@ def test_mesh_roundtrip():
     stacked = torch.stack([_smooth(coords), coords[:, 0]], -1)
     grid = latlon_from_mesh(stacked, coords, faces, theta, phi)
     assert grid.shape == (2, 64, 128)
+
+
+def test_sample_batched():
+    """Each element of a batch at its own points, as one by one; any
+    number of batch dimensions, which broadcast."""
+    from fiery.surf.functional.latlon import latlon_grid, latlon_sample
+
+    theta, _, _ = latlon_grid(16, 32, "gauss", torch.float64)
+    gen = torch.Generator().manual_seed(0)
+    values = torch.randn(3, 2, 16, 32, generator=gen, dtype=torch.float64)
+    points = torch.randn(3, 5, 4, 3, generator=gen, dtype=torch.float64)
+    for order in (1, 3):
+        loop = torch.stack(
+            [latlon_sample(values[b], theta, points[b], order)
+             for b in range(3)]
+        )
+        for batch in (True, 1):
+            out = latlon_sample(values, theta, points, order, batch)
+            assert out.shape == (3, 2, 5, 4)
+            assert torch.allclose(out, loop)
+        # two batch dimensions
+        out = latlon_sample(
+            values.reshape(3, 1, 2, 16, 32), theta,
+            points.reshape(3, 1, 5, 4, 3), order, batch=2,
+        )
+        assert out.shape == (3, 1, 2, 5, 4)
+        assert torch.allclose(out[:, 0], loop)
+        # broadcast: one set of fields at each element's points ...
+        out = latlon_sample(values[:1], theta, points, order, batch=1)
+        expect = torch.stack(
+            [latlon_sample(values[0], theta, points[b], order)
+             for b in range(3)]
+        )
+        assert out.shape == (3, 2, 5, 4)
+        assert torch.allclose(out, expect)
+        # ... and each element's fields at one set of points
+        out = latlon_sample(values, theta, points[:1], order, batch=1)
+        expect = torch.stack(
+            [latlon_sample(values[b], theta, points[0], order)
+             for b in range(3)]
+        )
+        assert torch.allclose(out, expect)
+        # batch=0 (False) is the plain call
+        assert torch.allclose(
+            latlon_sample(values, theta, points, order, batch=0),
+            latlon_sample(values, theta, points, order),
+        )
+    with pytest.raises(ValueError):
+        latlon_sample(values, theta, points[:2], 1, batch=1)
