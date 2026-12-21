@@ -122,3 +122,19 @@ def test_mesh_roundtrip():
     stacked = torch.stack([_smooth(coords), coords[:, 0]], -1)
     grid = latlon_from_mesh(stacked, coords, faces, theta, phi)
     assert grid.shape == (2, 64, 128)
+
+
+def test_sample_batched():
+    """Each element of a batch at its own points, as one by one."""
+    from fiery.surf.functional.latlon import latlon_grid, latlon_sample
+
+    theta, _, _ = latlon_grid(16, 32, "gauss", torch.float64)
+    gen = torch.Generator().manual_seed(0)
+    values = torch.randn(3, 2, 16, 32, generator=gen, dtype=torch.float64)
+    points = torch.randn(3, 5, 4, 3, generator=gen, dtype=torch.float64)
+    for order in (1, 3):
+        out = latlon_sample(values, theta, points, order, batched=True)
+        assert out.shape == (3, 2, 5, 4)
+        for b in range(3):
+            one = latlon_sample(values[b], theta, points[b], order)
+            assert torch.allclose(out[b], one)

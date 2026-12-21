@@ -242,13 +242,15 @@ def _lagrange_weights(nodes: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
     """Weights of the Lagrange polynomial through `nodes` (..., K) at
     `x` (...)."""
     k = nodes.shape[-1]
+    nodes = nodes.unbind(-1)
+    delta = [x - node for node in nodes]
     out = []
     for i in range(k):
-        w = torch.ones_like(x)
-        for j in range(k):
-            if j != i:
-                w = w * (x - nodes[..., j]) / (nodes[..., i] - nodes[..., j])
-        out.append(w)
+        others = [j for j in range(k) if j != i]
+        top, bottom = delta[others[0]], nodes[i] - nodes[others[0]]
+        for j in others[1:]:
+            top, bottom = top * delta[j], bottom * (nodes[i] - nodes[j])
+        out.append(top / bottom)
     return torch.stack(out, -1)
 
 
@@ -257,6 +259,7 @@ def latlon_sample(
     theta: torch.Tensor,
     points: torch.Tensor,
     order: int = 1,
+    batched: bool = False,
 ) -> torch.Tensor:
     """
     Values of fields on a grid at points of the sphere (see the
@@ -274,6 +277,11 @@ def latlon_sample(
         Query points (their direction is used).
     order : {1, 3}
         Linear or cubic interpolation.
+    batched : bool
+        The first dimension of `values` and of `points` is a batch: the
+        fields of each element are sampled at its own points
+        (`values (B, ..., nb_lat, nb_lon)`, `points (B, *shape, 3)`,
+        result `(B, ..., *shape)`).
 
     Returns
     -------
@@ -282,8 +290,13 @@ def latlon_sample(
     if order not in (1, 3):
         raise ValueError(f"order must be 1 or 3, got {order}")
     nb_lat, nb_lon = values.shape[-2:]
-    batch = values.shape[:-2]
-    shape = points.shape[:-1]
+    nb_batch = len(values) if batched else 1
+    if batched and len(points) != nb_batch:
+        raise ValueError(
+            f"{nb_batch} batches of fields but {len(points)} of points"
+        )
+    batch = values.shape[1 if batched else 0 : -2]
+    shape = points.shape[1 if batched else 0 : -1]
     points = points.reshape(-1, 3).to(values)
     theta = theta.to(values)
     pad = 2 if order == 3 else 1
@@ -313,14 +326,26 @@ def latlon_sample(
     w_theta = _lagrange_weights(ext_theta[rows], q_theta)
     cols = cols % nb_lon
 
-    flat = ext.reshape(*batch, -1)
-    out = 0
-    for a in range(rows.shape[-1]):
-        for b in range(cols.shape[-1]):
-            index = rows[:, a] * nb_lon + cols[:, b]
-            weight = w_theta[:, a] * w_phi[:, b]
-            out = out + flat[..., index] * weight
-    return out.reshape(*batch, *shape)
+    # all the nodes of a point at once, with its channels side by side in
+    # memory: one read and one small product per point, instead of one
+    # pass over the points per node
+    size = ext.shape[-2] * nb_lon  # nodes of a padded grid
+    flat = ext.reshape(nb_batch, -1, size).transpose(1, 2)
+    flat = flat.reshape(nb_batch * size, -1)  # (B nodes, channels)
+    index = (rows * nb_lon)[:, :, None] + cols[:, None, :]  # (N, K, K)
+    if batched:  # each point reads the grid of its batch
+        owner = torch.arange(nb_batch, device=index.device)
+        owner = owner.repeat_interleave(len(index) // nb_batch)
+        index = index + (owner * size)[:, None, None]
+    nodes = index.shape[-1] ** 2
+    corners = flat.index_select(0, index.reshape(-1))
+    corners = corners.reshape(len(index), nodes, flat.shape[1])
+    weight = (w_theta[:, :, None] * w_phi[:, None, :]).reshape(-1, 1, nodes)
+    out = torch.bmm(weight, corners)[:, 0]  # (N, channels)
+    if batched:
+        out = out.reshape(nb_batch, -1, out.shape[-1]).transpose(1, 2)
+        return out.reshape(nb_batch, *batch, *shape)
+    return out.T.reshape(*batch, *shape)
 
 
 def latlon_gradient(
