@@ -233,6 +233,7 @@ def test_mass_of_eigenmodes_is_sparse() -> None:
 
 def test_degrees_are_exact() -> None:
     ell, m = H.sh_degrees(300)
-    expected = torch.cat([torch.full((2 * k + 1,), k) for k in range(301)])
+    orders = [torch.arange(2 * k + 1) for k in range(301)]
+    expected = torch.cat([k + 0 * m for k, m in enumerate(orders)])
     assert torch.equal(ell, expected)
     assert torch.equal(m[-601:], torch.arange(-300, 301))
