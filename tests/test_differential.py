@@ -150,3 +150,22 @@ def test_geodesic_distance_on_sphere(solver: str) -> None:
     assert float((distance - exact).abs().mean()) < 0.02
     assert float((distance - exact).abs().max()) < 0.06
     assert float(distance.max()) == pytest.approx(math.pi, rel=0.03)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("radius", [0.01, 1.0, 100.0])
+def test_direct_geodesic_distance_precision(
+    dtype: torch.dtype, radius: float
+) -> None:
+    """The Poisson equation is singular: single precision and the units
+    must not matter."""
+    if not has_splu():
+        pytest.skip("needs SciPy and, on Linux, torch 2.0")
+    x, t = _sphere(4)
+    source = torch.tensor([0])
+    exact = radius * torch.acos((x @ x[0]).clamp(-1, 1))
+    distance = D.geodesic_distance(
+        (radius * x).to(dtype), t, source, solver="direct"
+    )
+    assert distance.dtype == dtype
+    assert float((distance.double() - exact).abs().max()) < 0.06 * radius

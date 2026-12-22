@@ -67,9 +67,11 @@ class Eigenmodes(NamedTuple):
     vectors: torch.Tensor
     """`(V, K)` eigenvectors, orthonormal for the mass matrix."""
 
-    mass: torch.Tensor
-    """`(V,)` or `(V, V)` mass matrix they are orthonormal for: the
-    lumped diagonal, or the dense consistent matrix (dense solves)."""
+    mass: torch.Tensor | VertexOperator
+    """Mass matrix they are orthonormal for: the `(V,)` diagonal if it
+    is lumped, or the consistent matrix, as a sparse
+    [`VertexOperator`][fiery.surf.functional.operators.VertexOperator]
+    (`mass @ x` is its product with `(V,)` or `(V, C)` tensors)."""
 
 
 def laplacian_eigenmodes(
@@ -166,9 +168,9 @@ def _dense_modes(
     nb_modes: int,
     coords: torch.Tensor,
 ) -> Eigenmodes:
-    dtype = torch.float64
-    a = stiff.to_dense().to(dtype)
-    b = mass_op.to_sparse().to_dense().to(dtype)
+    # (on the CPU: some devices do not have float64)
+    a = stiff.cpu().to_dense().double()
+    b = mass_op.to_sparse().cpu().to_dense().double()
     # B = L Lᵀ: L⁻¹ A L⁻ᵀ y = λ y, φ = L⁻ᵀ y
     chol = _cholesky(b)
     inverse = torch.inverse(chol)
@@ -220,14 +222,16 @@ def _subspace_modes(
             max_iter=10000,
         )
         # Rayleigh-Ritz: (Yᵀ S Y) z = λ (Yᵀ M Y) z
-        projected_s = y.T @ stiff(y)
-        projected_m = y.T @ mass_op(y)
+        # (small matrices: on the CPU and in float64, whatever the device)
+        projected_s = (y.T @ stiff(y)).cpu().double()
+        projected_m = (y.T @ mass_op(y)).cpu().double()
         projected_s = (projected_s + projected_s.T) / 2
         projected_m = (projected_m + projected_m.T) / 2
         chol = _cholesky(projected_m)
         inverse = torch.inverse(chol)
         new_values, vectors = eigh(inverse @ projected_s @ inverse.T)
-        x = y @ (inverse.T @ vectors)
+        new_values = new_values.to(x)
+        x = y @ (inverse.T @ vectors).to(x)
         converged = values is not None and bool(
             (
                 (new_values[:nb_modes] - values[:nb_modes]).abs()
@@ -261,22 +265,23 @@ def _cholesky(a: torch.Tensor) -> torch.Tensor:
 
 def _mass_values(
     mass_op: VertexOperator, coords: torch.Tensor
-) -> torch.Tensor:
+) -> torch.Tensor | VertexOperator:
     if mass_op.weights is None:
         return mass_op.diagonal.to(coords)
-    return mass_op.to_sparse().to_dense().to(coords)
+    return mass_op
 
 
 def _apply_mass(
-    mass_matrix: torch.Tensor, values: torch.Tensor
+    mass_matrix: torch.Tensor | VertexOperator, values: torch.Tensor
 ) -> torch.Tensor:
-    if mass_matrix.dim() == 1:
-        return (
-            mass_matrix[:, None] * values
-            if values.dim() > 1
-            else mass_matrix * values
-        )
-    return mass_matrix @ values
+    if isinstance(mass_matrix, VertexOperator):
+        return mass_matrix @ values
+    mass_matrix = mass_matrix.to(values)
+    return (
+        mass_matrix[:, None] * values
+        if values.dim() > 1
+        else mass_matrix * values
+    )
 
 
 def spectral_analysis(values: torch.Tensor, modes: Eigenmodes) -> torch.Tensor:
@@ -292,7 +297,7 @@ def spectral_analysis(values: torch.Tensor, modes: Eigenmodes) -> torch.Tensor:
     -------
     coefficients : (K,) or (K, C) tensor
     """
-    return modes.vectors.T @ _apply_mass(modes.mass.to(values), values)
+    return modes.vectors.T @ _apply_mass(modes.mass, values)
 
 
 def spectral_synthesis(

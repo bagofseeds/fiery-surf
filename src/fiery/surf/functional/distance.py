@@ -255,7 +255,7 @@ def distance_volume(
     voxels = (coords - offset) @ inv(linear).T
     # distances up to `band` voxels of the smallest size are complete
     # smallest singular value of the linear part
-    smallest = math.sqrt(float(eigh(linear.T @ linear)[0][0]))
+    smallest = math.sqrt(float(eigh((linear.T @ linear).cpu())[0][0]))
     reach = band * smallest
 
     faces = topology.faces.to(device)

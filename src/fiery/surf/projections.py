@@ -294,7 +294,7 @@ class _Azimuthal(Projection):
         if center is not None:
             if rotation is not None:
                 raise ValueError("Give a rotation or a center, not both")
-            center = torch.as_tensor(center, dtype=torch.float64)
+            center = torch.as_tensor(center).cpu().double()
             rotation = rotation_between(center)
         super().__init__(radius, rotation)
 
@@ -418,7 +418,7 @@ class _Cylindrical(Projection):
         if pole is not None:
             if rotation is not None:
                 raise ValueError("Give a rotation or a pole, not both")
-            pole = torch.as_tensor(pole, dtype=torch.float64)
+            pole = torch.as_tensor(pole).cpu().double()
             rotation = rotation_between(pole)
         super().__init__(radius, rotation)
 

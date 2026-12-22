@@ -45,6 +45,7 @@ References
 
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import torch
@@ -472,7 +473,9 @@ def geodesic_distance(
         length, as in the paper).
     solver : {'auto', 'direct', 'cg'}
         Factorise the matrices (needs SciPy and, on Linux, torch 2.0),
-        or conjugate gradient. `'auto'`: direct if possible.
+        or conjugate gradient. `'auto'`: direct if possible. The
+        direct solver works on the CPU and in float64, whatever the
+        device and data type of the coordinates.
     tol, max_iter : float, int
         Of the conjugate gradients.
 
@@ -484,6 +487,13 @@ def geodesic_distance(
         raise ValueError(f"Unknown solver {solver!r} (auto, direct or cg)")
     topology = as_topology(topology, len(coords))
     direct = has_splu() if solver == "auto" else solver == "direct"
+    like = coords
+    if direct:
+        # the matrices are assembled in float64 too: the Poisson equation
+        # is singular but for a tiny shift, which float32 rounds away (and
+        # some devices do not have float64)
+        coords = coords.detach().cpu().double()
+        topology = topology.to(coords.device)
     sources = torch.as_tensor(sources, device=coords.device).long().reshape(-1)
     stiff = stiffness(coords, topology)
     lumped = mass(coords, topology, lumped=True).diagonal
@@ -527,15 +537,16 @@ def geodesic_distance(
     else:
         field[missing] = unit[missing]
 
-    # Poisson: S φ = -div X (S is singular: regularise with ε M)
+    # Poisson: S φ = -div X (S is singular: regularise with ε M, with ε
+    # a fraction of the first eigenvalue of a sphere of the same area)
     rhs = -divergence(field, coords, topology)[:, None]
     rhs = rhs - rhs.mean()
-    eps = 1e-8 * float(stiff.diagonal.abs().max())
+    eps = 1e-6 * 8 * math.pi / float(lumped.sum())
     poisson = VertexOperator(
         stiff.diagonal + eps * lumped, stiff.weights, topology
     )
     phi = _solve(poisson, rhs, coords, topology, direct, tol, max_iter)[:, 0]
-    return phi - phi[sources].mean()
+    return (phi - phi[sources].mean()).to(like)
 
 
 def _solve(
