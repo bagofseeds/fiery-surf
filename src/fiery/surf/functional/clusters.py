@@ -75,7 +75,7 @@ def clusters(
         areas.index_add_(0, inverse.to(coords.device), weights)
         key = areas
     else:
-        key = sizes.to(torch.float64)
+        key = sizes
     order = torch.argsort(key, descending=True)
     rank = torch.empty_like(order)
     rank[order] = torch.arange(count, device=order.device)

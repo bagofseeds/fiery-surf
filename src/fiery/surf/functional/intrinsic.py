@@ -148,7 +148,7 @@ def intrinsic_delaunay(
     coords: torch.Tensor,
     topology: TopologyLike,
     max_passes: int = 1000,
-    eps: float = 1e-10,
+    eps: float | None = None,
 ) -> IntrinsicTriangulation:
     """
     Intrinsic Delaunay triangulation of a mesh, by parallel edge flips
@@ -160,8 +160,14 @@ def intrinsic_delaunay(
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
     max_passes : int
-    eps : float
-        Edges with `cot α + cot β ≥ -eps` count as Delaunay.
+    eps : float, optional
+        Edges with `cot α + cot β ≥ -eps c` count as Delaunay, where `c`
+        is the sum of the cotangents of the six angles of their two
+        triangles (the scale of the rounding errors). Default: 32 times
+        the precision of the data type, and at least `1e-10`. Without a
+        margin above the rounding errors, the diagonals of quads whose
+        corners are on a circle (e.g. on a regular grid) would be flipped
+        back and forth.
 
     Returns
     -------
@@ -171,6 +177,8 @@ def intrinsic_delaunay(
     nv = len(coords)
     faces = topology.faces.to(coords.device).clone()
     lengths = _face_lengths(coords, faces)
+    if eps is None:
+        eps = max(1e-10, 32 * torch.finfo(coords.dtype).eps)
     flips = 0
     remaining = 0
     for _ in range(max_passes):
@@ -179,7 +187,8 @@ def intrinsic_delaunay(
         f2, c2 = floor_divide(h2, 3), h2 % 3
         cot = cotangents_from_lengths(lengths)
         violation = cot[f1, c1] + cot[f2, c2]
-        bad = violation < -eps
+        scale = cot.sum(-1)
+        bad = violation < -eps * (scale[f1] + scale[f2])
         k, m = faces[f1, c1], faces[f2, c2]
         new_key = minimum(k, m) * nv + maximum(k, m)
         position = searchsorted(keys, new_key).clamp_max(len(keys) - 1)

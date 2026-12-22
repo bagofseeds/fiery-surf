@@ -120,3 +120,23 @@ def test_mesh_decimate() -> None:
     coarse, vertex_map = mesh.decimate(0.5)
     assert isinstance(coarse, fs.Mesh) and coarse.topology.genus == 0
     assert vertex_map.shape == (mesh.nb_vertices,)
+
+
+def test_decimate_far_from_the_origin() -> None:
+    """Quadrics are centred: single precision is enough at any offset."""
+    coords, faces = _bumpy(4)
+    coords = coords.float() * 100
+    offset = torch.tensor([1000.0, -2000.0, 500.0])
+    there = decimate(coords + offset, faces, 0.2)
+    assert len(there.coords) == round(0.2 * len(coords))
+    distance = signed_distance(
+        coords.double(), (there.coords - offset).double(), there.faces
+    ).abs()
+    assert float(distance.mean()) < 0.5 and float(distance.max()) < 5
+    # vertices that were not merged are exactly where they were
+    there = decimate(coords + offset, faces, 0.8)
+    alone = torch.bincount(there.vertex_map)[there.vertex_map] == 1
+    assert bool(alone.any())
+    assert torch.equal(
+        there.coords[there.vertex_map[alone]], (coords + offset)[alone]
+    )

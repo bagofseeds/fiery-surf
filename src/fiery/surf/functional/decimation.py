@@ -21,6 +21,10 @@ remaining edges are then tried again within the pass. Passes go on
 until the target number of vertices is reached, or nothing more can be
 collapsed.
 
+The quadrics are those of the centred coordinates: far from the origin,
+the squared distances to the planes would be small differences of large
+numbers.
+
 Boundary vertices are kept (with `keep_boundary`), so that open
 surfaces keep their outline.
 
@@ -253,7 +257,9 @@ def decimate(
         target = int(round(target * nv0))
     target = max(int(target), 4)
     faces = topology.faces.to(device)
-    coords = coords.clone()
+    original = coords
+    center = coords.mean(0)
+    coords = coords - center
     quadrics = _vertex_quadrics(coords, faces)
     vertex_map = torch.arange(nv0, device=device)
     for _ in range(max_passes):
@@ -316,4 +322,9 @@ def decimate(
         faces = compact[faces]
         coords, quadrics = coords[alive], quadrics[alive]
         vertex_map = compact[merge[vertex_map]]
+    coords = coords + center
+    # vertices that did not move keep their exact coordinates
+    alone = torch.bincount(vertex_map, minlength=len(coords)) == 1
+    kept = alone[vertex_map]
+    coords[vertex_map[kept]] = original[kept]
     return Decimation(coords, faces, vertex_map)

@@ -100,6 +100,10 @@ class VertexOperator:
             out = self.topology.neighbor_sum(x, self.weights)
         return out.addcmul_(x, diagonal)
 
+    def __matmul__(self, x: torch.Tensor) -> torch.Tensor:
+        """`A @ x`, for a vector `(V,)` or the columns of `(..., V, C)`."""
+        return self(x[:, None])[:, 0] if x.dim() == 1 else self(x)
+
     def to_sparse(self) -> torch.Tensor:
         """
         The matrix, as a sparse COO tensor.

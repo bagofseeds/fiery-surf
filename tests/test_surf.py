@@ -661,3 +661,30 @@ def test_topology_or_faces() -> None:
         lambda t: nested_dissection(vertices, t),
     ):
         assert torch.equal(function(topology), function(faces))
+
+
+def test_exact_volume_between_surfaces() -> None:
+    white, faces, _ = _bumpy(3, 0.2)
+    generator = torch.Generator().manual_seed(0)
+    noise = torch.rand(white.shape, generator=generator, dtype=white.dtype)
+    pial = 1.2 * white + 0.05 * noise
+
+    def enclosed(x: torch.Tensor) -> torch.Tensor:
+        a, b, c = x[faces].unbind(1)
+        return (torch.cross(a, b, dim=-1) * c).sum() / 6
+
+    expected = enclosed(pial) - enclosed(white)
+    volume = vertex_volumes(white, pial, faces, exact=True)
+    assert torch.allclose(volume.sum(), expected, rtol=1e-12)
+    # whatever the first vertex of each triangle
+    turned = faces.clone()
+    turned[::2] = turned[::2].roll(1, 1)
+    assert torch.allclose(
+        vertex_volumes(white, pial, turned, exact=True), volume
+    )
+    # signed
+    inward = vertex_volumes(pial, white, faces, exact=True)
+    assert torch.allclose(inward.sum(), -expected, rtol=1e-12)
+    # close to the volumes of FreeSurfer
+    theirs = vertex_volumes(white, pial, faces)
+    assert abs(float(theirs.sum() / expected) - 1) < 0.02

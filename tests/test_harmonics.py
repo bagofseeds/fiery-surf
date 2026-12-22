@@ -217,3 +217,23 @@ def test_sh_rotations() -> None:
     # block-diagonal: degrees are not mixed
     ell, _ = H.sh_degrees(8)
     assert float(d1[ell[:, None] != ell[None, :]].abs().max()) == 0
+
+
+def test_mass_of_eigenmodes_is_sparse() -> None:
+    x, faces = icosphere(3, F64)
+    modes = Sp.laplacian_eigenmodes(x, faces, 4, method="dense")
+    assert modes.mass.weights.numel() < 10 * len(x)
+    ones = torch.ones(len(x), dtype=F64)
+    area = float(ones @ (modes.mass @ ones))
+    assert area == pytest.approx(float(modes.mass.diagonal.sum()) * 2)
+    lumped = Sp.laplacian_eigenmodes(x, faces, 4, lumped=True, method="dense")
+    assert lumped.mass.shape == (len(x),)
+    assert float(lumped.mass.sum()) == pytest.approx(area)
+
+
+def test_degrees_are_exact() -> None:
+    ell, m = H.sh_degrees(300)
+    orders = [torch.arange(2 * k + 1) for k in range(301)]
+    expected = torch.cat([k + 0 * m for k, m in enumerate(orders)])
+    assert torch.equal(ell, expected)
+    assert torch.equal(m[-601:], torch.arange(-300, 301))

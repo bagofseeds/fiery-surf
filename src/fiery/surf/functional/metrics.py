@@ -506,7 +506,10 @@ def _closest_neighbor(
 
 
 def vertex_volumes(
-    white: torch.Tensor, pial: torch.Tensor, topology: TopologyLike
+    white: torch.Tensor,
+    pial: torch.Tensor,
+    topology: TopologyLike,
+    exact: bool = False,
 ) -> torch.Tensor:
     """
     Volume of cortex attached to each vertex (FreeSurfer's `?h.volume`).
@@ -517,17 +520,29 @@ def vertex_volumes(
     between the three vertices of the triangle, as FreeSurfer's
     `vertexvol --th3` (Winkler et al., 2018).
 
+    The sides of these prisms are not flat, and each triangle cuts them
+    along diagonals that depend on the order of its vertices: the pieces
+    of neighbouring triangles overlap or leave gaps, so that the volumes
+    only sum approximately to the volume between the surfaces. With
+    `exact`, each side is the average of its two cuts, the same for the
+    two triangles that share it, and volumes are signed.
+
     Parameters
     ----------
     white, pial : (..., V, 3) tensor
         White and pial surfaces (same faces).
     topology : Topology or (F, 3) integer tensor
         The mesh, or its faces.
+    exact : bool
+        Volumes that sum to the volume between the surfaces (for closed
+        surfaces, to rounding errors), and do not depend on the order of
+        the vertices of the triangles. They are negative where the pial
+        surface is inside the white one (triangles are oriented
+        outwards). Default: as FreeSurfer.
 
     Returns
     -------
     volume : (..., V) tensor
-        Over all vertices, they sum to the volume between the surfaces.
 
     References
     ----------
@@ -539,17 +554,41 @@ def vertex_volumes(
     faces = as_faces(topology)
     a, b, c = (gather_rows(white, faces[:, k]) for k in range(3))
     pa, pb, pc = (gather_rows(pial, faces[:, k]) for k in range(3))
-    volume = _tetrahedron_volume(a, b, c, pa)
-    volume.add_(_tetrahedron_volume(b, c, pa, pb))
-    volume.add_(_tetrahedron_volume(c, pa, pb, pc))
+    volume = _prism_volume(a, b, c, pa, pb, pc, signed=exact)
+    if exact:  # the other diagonals (this order reverses the triangles)
+        other = _prism_volume(c, b, a, pc, pb, pa, signed=True)
+        volume = volume.sub_(other).div_(2)
+        del other
     del a, b, c, pa, pb, pc
     third = volume.div_(3)[..., None].expand(*volume.shape, 3)
     return _scatter_corners(third, faces, white.shape[-2])
 
 
-def _tetrahedron_volume(
-    p: torch.Tensor, q: torch.Tensor, r: torch.Tensor, s: torch.Tensor
+def _prism_volume(
+    a: torch.Tensor,
+    b: torch.Tensor,
+    c: torch.Tensor,
+    pa: torch.Tensor,
+    pb: torch.Tensor,
+    pc: torch.Tensor,
+    signed: bool,
 ) -> torch.Tensor:
-    """Volume of the tetrahedra `(p, q, r, s)`: `|det(q-p, r-p, s-p)| / 6`."""
+    """Volume of the prisms, as three tetrahedra."""
+    volume = _tetrahedron_volume(a, b, c, pa, signed)
+    volume.add_(_tetrahedron_volume(b, c, pa, pb, signed))
+    volume.add_(_tetrahedron_volume(c, pa, pb, pc, signed))
+    return volume
+
+
+def _tetrahedron_volume(
+    p: torch.Tensor,
+    q: torch.Tensor,
+    r: torch.Tensor,
+    s: torch.Tensor,
+    signed: bool = False,
+) -> torch.Tensor:
+    """Volume of the tetrahedra `(p, q, r, s)`: `det(q-p, r-p, s-p) / 6`,
+    or its absolute value."""
     normal = torch.cross(q - p, r - p, dim=-1)
-    return dot(normal, s - p).abs() / 6
+    volume = dot(normal, s - p) / 6
+    return volume if signed else volume.abs()

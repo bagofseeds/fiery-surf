@@ -120,3 +120,33 @@ def test_freesurfer_inflation_reference() -> None:
     assert torch.allclose(same.vertices, default)
     with pytest.raises(TypeError, match="coordinates"):
         inflate_freesurfer(coords, faces, steps=1, reference=True)
+
+
+def test_intrinsic_delaunay_of_a_flat_grid() -> None:
+    """The four corners of each quad are on a circle: both diagonals are
+    Delaunay, and rounding errors must not flip them for ever."""
+    n = 30
+    u = torch.arange(n, dtype=F64).repeat(n)
+    v = torch.arange(n, dtype=F64)[:, None].repeat(1, n).reshape(-1)
+    k = torch.arange(n * n).reshape(n, n)
+    a, b = k[:-1, :-1].reshape(-1), k[:-1, 1:].reshape(-1)
+    c, d = k[1:, 1:].reshape(-1), k[1:, :-1].reshape(-1)
+    faces = torch.cat([torch.stack([a, b, c], -1), torch.stack([a, c, d], -1)])
+    angle = torch.tensor(0.3, dtype=F64)
+    x = torch.stack(
+        [
+            torch.cos(angle) * u - torch.sin(angle) * v,
+            torch.sin(angle) * u + torch.cos(angle) * v,
+            0 * u,
+        ],
+        -1,
+    )
+    for dtype in (torch.float32, F64):
+        result = intrinsic_delaunay((0.7 * x).to(dtype), faces)
+        assert result.flips == 0 and result.remaining == 0
+    # a rough mesh: about as many flips in both precisions
+    coords, faces = _folded(4)
+    single = intrinsic_delaunay(coords.float(), faces)
+    double = intrinsic_delaunay(coords, faces)
+    assert abs(single.flips - double.flips) <= 0.02 * double.flips
+    assert abs(single.remaining - double.remaining) <= 5

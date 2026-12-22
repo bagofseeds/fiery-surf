@@ -97,8 +97,8 @@ def sh_degrees(
     l, m : ((L + 1)²,) int64 tensors
     """
     k = torch.arange((degree + 1) ** 2, device=device)
-    ell = k.double().sqrt().floor().long()
-    # exact integer square roots
+    ell = k.to(torch.float32).sqrt().floor().long()
+    # exact integer square roots (float32 is at most one off)
     ell = ell - (ell * ell > k).long() + ((ell + 1) * (ell + 1) <= k).long()
     return ell, k - ell * ell - ell
 

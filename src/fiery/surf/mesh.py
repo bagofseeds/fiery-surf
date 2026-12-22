@@ -1156,7 +1156,9 @@ class Mesh:
             F.midthickness(self.coords, self._coords_of(pial), method)
         )
 
-    def vertex_volumes(self, pial: Mesh | torch.Tensor) -> torch.Tensor:
+    def vertex_volumes(
+        self, pial: Mesh | torch.Tensor, exact: bool = False
+    ) -> torch.Tensor:
         """
         Volume between this (white) surface and a pial surface of the
         same topology, attached to each vertex (see
@@ -1167,7 +1169,7 @@ class Mesh:
         volumes : (V,) tensor
         """
         return F.vertex_volumes(
-            self.coords, self._coords_of(pial), self.topology
+            self.coords, self._coords_of(pial), self.topology, exact
         )
 
     def nearest_vertices(
