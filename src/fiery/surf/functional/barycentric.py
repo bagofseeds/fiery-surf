@@ -229,14 +229,9 @@ def locate(
     )
     faces = topology.faces.to(coords.device)
 
-    out_faces, out_bary = [], []
-    for start in range(0, len(points), _BLOCK):
-        block = points[start : start + _BLOCK]
-        center = nearest[start : start + _BLOCK]
-        vertices = torch.cat([center[:, None], ring[center]], -1)
-        candidates = vertex_faces[vertices].reshape(len(block), -1)
-        corners = coords[faces[candidates]]  # (B, K, 3, 3)
-        a, b, c = corners.unbind(-2)
+    def best_of(block, candidates):
+        """The best of candidate triangles `(B, K)` for each point."""
+        a, b, c = coords[faces[candidates]].unbind(-2)  # (B, K, 3)
         query = block[:, None, :].expand_as(a)
         if mode == "closest":
             bary, cost = closest_points_on_triangles(query, a, b, c)
@@ -244,8 +239,31 @@ def locate(
             bary, cost = _radial(query, a, b, c)
         best = cost.argmin(-1)
         rows = torch.arange(len(block), device=coords.device)
-        out_faces.append(candidates[rows, best])
-        out_bary.append(bary[rows, best])
+        return candidates[rows, best], bary[rows, best], cost[rows, best]
+
+    out_faces, out_bary = [], []
+    for start in range(0, len(points), _BLOCK):
+        block = points[start : start + _BLOCK]
+        center = nearest[start : start + _BLOCK]
+        rest = slice(None)
+        if mode == "radial":
+            # a ray crosses a star-shaped mesh once: a triangle of the
+            # nearest vertex that contains the point is the one (the
+            # ring of triangles around its neighbours, ~deg times more,
+            # only for the points it misses)
+            face, bary, cost = best_of(block, vertex_faces[center])
+            rest = (~(cost <= 0)).nonzero().squeeze(-1)  # (NaN: rest)
+            block, center = block[rest], center[rest]
+        if len(block):
+            vertices = torch.cat([center[:, None], ring[center]], -1)
+            candidates = vertex_faces[vertices].reshape(len(block), -1)
+            found = best_of(block, candidates)
+            if mode == "radial":
+                face[rest], bary[rest] = found[0], found[1]
+            else:
+                face, bary = found[0], found[1]
+        out_faces.append(face)
+        out_bary.append(bary)
     face = torch.cat(out_faces) if out_faces else nearest[:0]
     bary = torch.cat(out_bary) if out_bary else points.new_zeros(0, 3)
     if mode == "radial":
