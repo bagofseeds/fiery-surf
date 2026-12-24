@@ -58,6 +58,26 @@ def test_locate_on_sphere(mode: str) -> None:
         B.locate(q, x, t, "other")
 
 
+def test_radial_locate_on_an_irregular_sphere() -> None:
+    """Radially, every point is in the one triangle its ray crosses
+    (exhaustive search), with the nearest vertex's own triangles tried
+    first: on a jittered sphere some points fall in the ring beyond."""
+    x, t = _sphere(3)
+    torch.manual_seed(0)
+    jitter = x + 0.3 * x.new_tensor(0.1) * torch.randn_like(x)
+    jitter = jitter / jitter.norm(dim=-1, keepdim=True)
+    q = torch.randn(2000, 3, dtype=F64)
+    loc = B.locate(q, jitter, t, "radial")
+    a, b, c = jitter[t.faces].unbind(-2)
+    _, outside = B._radial(q[:, None].expand(-1, len(a), 3), a, b, c)
+    exhaustive = outside.argmin(-1)
+    rows = torch.arange(len(q))
+    assert bool((outside[rows, exhaustive] <= 1e-12).all())
+    assert bool((outside[rows, loc.faces] <= 1e-12).all())
+    # (points on an edge are in either triangle)
+    assert float((loc.faces == exhaustive).double().mean()) > 0.999
+
+
 def test_interpolate_and_resample() -> None:
     x, t = _sphere(4)
     coef = torch.tensor([1.0, 2.0, -1.0], dtype=F64)
